@@ -7,6 +7,12 @@ description: 维护 magpie 的模型路由分组：Claude、GPT 两个系列各�
 
 agent 只认角色组。每个模型系列各有大脑（brain）、深度（deep）和干活（worker）三个组：日常用 brain，子代理和杂活用 worker，特别复杂的任务手动切到 deep。一个组里只放同一系列的模型。不建 Grok 的组，Grok 订阅和 Kiro 的 Grok 4.7 不进任何组。角色组里写模型，同一个模型由哪家供应商提供交给模型层处理。换供应商只动模型层，角色组和 agent 配置不变。
 
+## 先核对实际配置
+
+- 用 `magpie ls` 查客户端模型，用 `magpie groups`、`magpie group <组>` 查成员和策略，用 `magpie usage --last 24h` 查实际走到的模型和供应商。六个角色组保持 Claude、GPT 各 brain、deep、worker。安装版返回的配置用于当前诊断，下面的目标和范例用于经过授权的调整。
+- 角色组显示 `expiring · stays turn` 时，按该策略分析实际降级。Opus 或 Sonnet 组列出的 Kiro 若是 `not served`，先查插件与可用模型，再看实际成功、失败和降级。用量记录中的供应商尝试数不能直接当作会话数。
+- 执行代理与复核代理可以使用同一模型。独立复核使用新上下文直接查原始需求、最终成品和证据。需要跨模型对照时，核对 `req` 和实际 `provider/served`，因为 brain/deep 的普通子代理可能被分流到 worker。
+
 ## 目标状态
 
 ### 角色组
@@ -22,7 +28,7 @@ agent 只认角色组。每个模型系列各有大脑（brain）、深度（dee
 
 - 任何组都不放小模型，Claude 最低是 Sonnet：Haiku 不进任何组，并用 `magpie model disable '*claude-haiku*'` 停用，Claude Code 的 haiku 档指向 `group/claude-worker`；GPT 的 Luna 同样不用。GPT-6.1 Terra 不算小模型，智能指数 51.3，Sol 是 54.6（来源：https://genmagic.co/compare/openai-gpt-6-1-sol-vs-openai-gpt-6-1-terra ）。新一代模型进组前先查它是不是该厂商的小模型档。
 - 给组改名时，运行中的 Claude Code 会话用 Rex 发 `/model group/<新组>[1m]` 切过去，会弹「Switch model?」确认框，再发一次回车；正在回复的会话等它停下再发。全部切完、旧名不再有请求后删掉旧组，见「调整步骤」第 7 条。
-- 所有角色组都用 `routing=order stays=turn`，成员写 `auto/<模型>`。角色组只决定用哪个模型，用哪家供应商由模型层轮流决定，模型层的 `stays=session` 让一个会话固定在一家，保住缓存。角色组不用 `stays=session`：第一位的模型暂时不可用时会话落到第二位，`session` 会让它一直留在第二位，额度恢复或新增供应商后也回不到第一位；`turn` 每次用户发言重新按顺序选。
+- 需要按固定优先级选择模型时用 `routing=order stays=turn`，成员写 `auto/<模型>`。供应商由模型组按自身策略选择，`stays=session` 适用于希望会话在同一供应商保持缓存的模型组。角色组的 `stays=turn` 使每轮能重新判断优先成员是否恢复。
 - 每个 brain 组和 deep 组两条规则，指向同系列的 worker：`use=group/<系列>-worker use-effort=high when=subagent`，`use=group/<系列>-worker compact`。规则的 `use=` 必须是组成员，所以 worker 组放在最后一位。
 - 子代理用规则分流，不设 `magpie claude subagent`。那个字段会覆盖全部子代理，Explore 和自己写了 `model:` 的子代理也会被改掉。
 
@@ -84,8 +90,8 @@ agent 只认角色组。每个模型系列各有大脑（brain）、深度（dee
 | --- | --- |
 | Claude Code | `magpie claude group/claude-brain`，`opus auto/claude-opus-5-5`，`fable auto/claude-fable-5-2`，`sonnet group/claude-worker`，`haiku group/claude-worker`，`fable_effort high`，effort 保持 medium |
 | OpenCode | `magpie opencode group/claude-brain`，`small group/claude-worker`；`~/.config/opencode/opencode.jsonc` 的 `agents` 里 `general`、`compaction`、`explore`、`summary`、`title` 都写 `magpie/group/claude-worker` |
-| 其他 agent | 不接 magpie。Library 的 MCP 服务和 skill 只分发给 `claude`、`opencode`：`magpie library mcp agents <名> claude,opencode`，`magpie library skill agents <名> claude,opencode` |
-| Codex | 不接 magpie，走自己的 ChatGPT 登录 |
+| 其他客户端 | 按 `magpie library` 核对指令、技能和 MCP 各自的分发端。模型连接按 `magpie ls` 核对。 |
+| Codex | ChatGPT 登录提供模型。Magpie Library 负责共用指令、技能和 MCP，RTK 由 Magpie 的 RTK 配置管理。 |
 
 - 收窄模型列表：OpenCode 用 `magpie visible opencode claude-brain,claude-deep,claude-worker,gpt-brain,gpt-deep,gpt-worker`；Claude Code 在这串后面再加 `auto-claude-opus-5-5,auto-claude-fable-5-2`，因为档位只能指向列表里可见的模型。按名字请求其他模型的老会话仍然能用。
 - 顺序是先设 `visible`，再设档位。顺序反了，`magpie claude opus <模型>` 会报这个模型对 Claude Code 不可见。
@@ -95,7 +101,7 @@ agent 只认角色组。每个模型系列各有大脑（brain）、深度（dee
 
 - 上下文压缩用 agent 自带的：Claude Code 按 `ai/claude/settings.json` 的 `autoCompactWindow`，OpenCode 用 `agents.compaction` 指定的 `group/claude-worker`。billion-context 在 magpie「Library -> billion-context」里对所有 agent 都关闭，`bili plugin list` 应全部是 `not installed`。原因：Claude Code 只能经它的本地代理接入（`ANTHROPIC_BASE_URL=http://127.0.0.1:<端口>/bili/...`），代理在登记过的会话全部退出后自己关闭，所有 Claude Code 会话会同时报 `ECONNREFUSED`；它的压缩失败轮还会发出以 assistant 结尾的请求，中转报 prefill 400。
 - Claude Code 的 `~/.claude/settings.json` 里 `env.ANTHROPIC_BASE_URL` 必须是 `http://127.0.0.1:3425`。关掉 billion-context 时 bili 的卸载会把这一项整个删掉，新会话改连 Anthropic 官方接口，报 `401 Invalid bearer token`。用 `jq '.env.ANTHROPIC_BASE_URL="http://127.0.0.1:3425"'` 补回；不要用 `magpie claude <模型>` 重设，它会把 opus、sonnet、haiku 档位一起改成主模型。补回后 `claude -p 'reply ok'` 应回 `ok`。运行中的会话会重新读取这个地址，不用重开。
-- RTK（https://www.rtk-ai.app ）把 agent 的 shell 命令改写成 `rtk <命令>` 并压缩输出，用 `magpie library rtk` 查看和开关，Claude Code、OpenCode 都开着。`rtk gain` 看省下的 token 和每条命令的压缩比例。它主要压缩 `rg` 的输出，模型不知道输出被删减过。出现模型没读到关键输出、反复重跑同一命令时，先用 `magpie library rtk off claude`、`magpie library rtk off opencode` 关掉再对比。
+- RTK（https://www.rtk-ai.app）压缩命令输出。用 `magpie library rtk` 核对当前端，用 `rtk gain` 查看节省量。决定性输出被折叠时用 `rtk recall`，仍缺证据时以 `rtk bypass` 重跑必要的单条命令并记录原始结果与退出码。
 
 
 ### 先用完某家中转的余额
@@ -163,7 +169,7 @@ jq -r 'select(.t > "<开始时刻>") | "\(.agent) \(.req) -> \(.provider)/\(.ser
 - 组成员不能写 `group/x:high`，固定 effort 用规则的 `use-effort=` 或 agent 的 `*_effort` 字段。
 - 一个组里写多个正则时，命中的模型按 `magpie models` 的列表顺序排，不按正则的书写顺序。要控制顺序，先把模型名明确写出来。
 - `auto/x` 存进组里会变成 `group/auto-x`，`magpie groups` 列表里会显示 `(not served)`。这只是显示问题，实际能否路由以 usage.jsonl 为准。
-- Claude Code 的 advisor 走 magpie 时不生效：它在 Anthropic 服务端运行，只认 Claude Code 自己认识的模型名。难题改用 `/model` 切到 fable 档。
+- Claude Code 的 Advisor 能否走 Magpie 取决于本机版本、客户端请求和所选模型。若用它做重要复核，检查实际供应商记录。它继承现有对话，独立复核另起上下文并查看原始证据。
 - 走 Claude 订阅的请求，magpie 会在调用方的项目目录里启动一个交互模式的 Claude Code（`--setting-sources "" --permission-mode default`）。它出现在 `ListAgents` 里，名字是「目录名-两位十六进制」，不读用户的 `crossSessionInbound`。bypass 模式的会话发给它的消息会被扣下，然后过期。源码位置：`internal/gateway/claude_subscription.go`、`internal/claudetui/tui.go` 的 `interactiveArgs`、`internal/gateway/claude_warmup.go` 的 `claudeRunSettings`。
 - 脱敏把普通名词当成凭据时（例如 `1Password`、`opx`），把它加进 `~/.config/magpie/settings.json` 的 `redactAllow`（App 里「隐私」页的「从不脱敏」），整词匹配、不分大小写。只对之后新发的文字生效：之前已经脱敏发出去的同一段文字（含全局提示词）为了命中厂商的提示词缓存，在 magpie 重启前继续脱敏。核对看 `~/.config/magpie/masking/<日期>.jsonl` 里新请求的 `values`。
 - 已在运行的会话保留启动时的环境变量。用 `ps eww -U $USER | rg -o 'ANTHROPIC_BASE_URL=\S+' | sort | uniq -c` 查还有多少进程绕过 magpie，这些进程要重启才会走新配置。

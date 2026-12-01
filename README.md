@@ -78,16 +78,16 @@ zsh 入口、`init.zsh`、Rex 与 btop 主题、infat 配置每次 `sync` 都覆
 帮我部署或更新 dotfiles（仓库在 ~/Code/SelfCode/dotfiles 或 /Volumes/Storage/Code/SelfCode/dotfiles）。
 先完整读仓库根目录的 CLAUDE.md，按其中的 CONSUMER 模式执行，安装和配置都用 bin/setup.sh。
 不要修改或提交仓库文件。迁移数据、覆盖本机配置前先列清单给我确认。
-最后跑 bin/deploy.sh check，逐项报告 PASS / FAIL。
+最后跑 bin/deploy.sh check，核对 Magpie 活动指令源、客户端生成区块和部署文件。修改指令后还要用新会话检查实际加载。
 ````
 
 ## 目录
 
 ```
-bin/        脚本：setup.sh 安装向导，deploy.sh 部署 shell 与工具配置（init / sync / check），setup-ai.sh 部署 AI 配置并注册 MCP
+bin/        安装向导、配置部署与检查、Claude Code 和 OpenCode 原生配置部署
 brew/       各模块的软件清单
 config/     shell 与工具配置，每个工具一个目录：zsh、mise、git、rex、starship、yazi、atuin、bat、btop、ripgrep、infat、vscode
-ai/         AI 配置：全局提示词，claude-code 与 opencode 的设置、hooks、agents、skills、插件、MCP，链接到 ~
+ai/         Magpie 指令与技能源、Claude Code 和 OpenCode 的原生配置
 CLAUDE.md   给 AI 的规则：部署流程、每个文件部署到哪、各项设计说明
 ```
 

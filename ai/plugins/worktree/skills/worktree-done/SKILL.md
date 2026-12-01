@@ -1,15 +1,18 @@
 ---
 name: worktree-done
-description: "收尾 worktree：当前所在的、本会话 /worktree-start 新建的、用户点名的，逐个提交、rebase 到 origin 默认分支后快进推送、删除 worktree 与分支，最后让主检出的本地默认分支快进到最新。用户运行 /worktree-done 或 /worktree-done <名字>，或 worktree 里的工作做完并验证通过时使用，AI 自己调用，不交给用户。"
+description: "收尾当前、本会话创建或用户点名的 worktree。核对改动归属和授权，按获准范围提交、验证、合入、推送、清理或保留。用户运行 /worktree-done 或工作完成时，AI 可自行执行已获准的步骤。"
 user-invocable: true
 argument-hint: "[名字]"
 ---
 
 # worktree 收尾
 
-用户输入 `/worktree-done` 或 `/worktree-done <名字>`，或 AI 在 worktree 里的工作做完并验证通过后自己调用，都授权本次 commit 与快进推送到默认分支，不再逐项请示，也不请用户代为运行。只做收尾，不追加新功能。用 git worktree。不使用 Claude Code agents view。
+用户调用 `/worktree-done` 或 AI 自行调用时，先核对当前任务、适用的持续授权和仓库规则。按获准范围执行收尾。验证通过和调用技能都不产生提交、推送、部署或清理的授权。已获准的操作无需重复确认。
 
-先核对用户在本会话里有没有说过「暂不合并」「等我确认再合」「没有我同意不推送」：说过就只做第 3 步提交与第 5 步追平，不推送、不删 worktree，报告停在哪一步等指令。
+- 用户要求先分析或等确认时，只查状态和证据。
+- 「先别提交」时不暂存、不提交。保留改动、工作区和分支。
+- 「暂不合并」「暂不推送」或尚未授权发布时，执行已获授权的本地提交与验证。保留工作区和分支，跳过推送、发布和发布后的清理。
+- 获准合入或推送时，核对目标分支和会触发的部署。自动部署也在授权范围内时才推送。清理已完成的工作区前，确认成果已保存且清理属于获准范围。
 
 默认分支：`git symbolic-ref --short refs/remotes/origin/HEAD` 得到 `origin/main` 这种形式，取斜杠后的名字。这条 ref 没有时，远程有 `main` 用 `main`，否则用 `master`。
 
@@ -24,18 +27,18 @@ argument-hint: "[名字]"
 | 用户点名 | `/worktree-done <名字>` 对应主检出下的 `.claude/worktrees/<名字>` | 收尾 |
 | 其他 | 上面三类之外的，包括 `~/.cache/` 下的 detached worktree | 不动，只在报告里列出 |
 
-- 会话在主检出，也没有本会话新建或用户点名的 worktree：只在主检出做第 3 至 6 步（没有本会话的改动就跳过），然后做第 8 步。
+- 会话在主检出，也没有本会话新建或用户点名的 worktree 时，按授权在主检出执行适用的第 3 至 6 步。仅在相应操作已获授权时执行第 8 步。
 - 子代理还没有返回：不收，等它结束。用户要求立即收尾时把它列为 SKIP。子代理没有改动、目录已经不在时不用管。
 - 目录和分支都已经不在：这是交互会话干净退出时的自动删除，记 SKIP，不重建。
-- 先收本会话新建和用户点名的，最后收当前所在的那个。多个 worktree 逐个串行处理，每个都 rebase 到最新的 `origin/<默认分支>` 再推送，不并行推送。
+- 先收本会话新建和用户点名的，最后收当前所在的那个。多个 worktree 逐个处理。已获授权推送时，每个都追到指定目标的最新基线再推送。
 
 ## 2. 判定每个 worktree 的状态
 
 对每个要收的 worktree（`git -C <worktree>` 执行，当前所在的直接执行）：
 
-- `git status --short` 为空，且 `git fetch origin <默认分支>` 后 `git merge-base --is-ancestor HEAD origin/<默认分支>` 退出码为 0：提交已全部在默认分支上，直接跳到第 7 步删除。
-- 有未提交改动：进入第 3 步提交。
-- 只有未推送的提交：跳到第 4 步。
+- 工作区干净且 `git merge-base --is-ancestor HEAD <已核实的目标引用>` 成功时，只有已授权清理才进入第 7 步。需要刷新已有远端引用时用对应的 fetch。
+- 有未提交改动且获准提交时进入第 3 步。其余情况保留本地改动并按需跑第 4 步。
+- 有未推送提交时先做第 4 步。后续步骤依各自授权。
 
 ## 3. 提交
 
@@ -48,28 +51,28 @@ argument-hint: "[名字]"
 
 ## 4. 验证
 
-- 按该仓库的验证规则。本会话已有且未失效的证据直接复用。子代理不跑测试，它的代码改动由本会话在该 worktree 里跑定向检查。仓库没有验证规则时，跑本会话已经在用的那组检查。
+- 按仓库的验证规则。输入、版本、环境相同且证据可取时复用。子代理可跑自己的验证，本会话核对最终版本和决定性证据，仍有缺口就跑定向检查。
 - worktree 缺 `vendor/` 而测试需要它时，从主检出复制一份真实目录，不建符号链接。缺其他依赖时用仓库已有的安装方式，不新写安装器。
-- FAIL 就在该 worktree 里修到通过，不带着失败推送。只改文档、提示词或 AI 配置时不跑测试。
+- FAIL 在该 worktree 里修到通过。只改文档、提示词或 AI 配置时，使用渲染、实际加载或执行行为验收。
 
 ## 5. 追平 origin
 
-- `git fetch origin <默认分支>`，然后 `git rebase origin/<默认分支>`。
+- 已获授权按目标分支合入或推送时，更新该目标的远端引用，再变基到对应基线。缺省目标为 `origin/<默认分支>`。
 - 冲突能从两边意图判定就解决后 `git rebase --continue`。判定不了就 `git rebase --abort`，报告 worktree、提交与冲突文件，这个 worktree 保留不删，继续处理下一个。
-- rebase 后 `HEAD` 与 `origin/<默认分支>` 相同：跳到第 7 步。
+- 变基后 `HEAD` 与已更新的目标相同且获准清理，才跳到第 7 步。
 - rebase 改变了被测代码的上下文时，复测受影响的定向检查。
 
 ## 6. 推送
 
-- 改了 submodule 指针时，先确认指针指向的 commit 已在该 submodule 自己的远端（在子目录 `git branch -r --contains <sha>` 非空）。没有就先在子目录推送。
-- `git push origin HEAD:<默认分支>`，只接受快进。被拒说明 origin 又前进了，回到第 5 步。不 force push，不 `git merge`。
-- 推送后核对：`git status --short` 为空，`git fetch origin <默认分支>` 后 `git merge-base --is-ancestor HEAD origin/<默认分支>` 退出码为 0。两项都满足才进入第 7 步。
+- 改了 submodule 指针时，先确认对应提交已在该 submodule 的远端。目标缺少提交时，只在该子仓库的推送也获准后处理。无法确认时保留现状并说明具体差异。
+- 已获准推送到目标分支时，用快进推送。默认目标为 `git push origin HEAD:<默认分支>`。若远端前进，回到第 5 步。已发布历史保持不变。
+- 推送后确认 `git status --short` 为空，刷新目标引用并核对 `git merge-base --is-ancestor HEAD <目标引用>`。两项都满足且清理已获授权后才进入第 7 步。
 
 ## 7. 删除 worktree 与分支
 
-删除都在主检出执行：`git -C <主检出> worktree remove <路径>`。
+清理已获授权时在主检出执行 `git -C <主检出> worktree remove <路径>`。
 
-- 分支没有上游时 `git branch -d` 会误拒。先确认 `git merge-base --is-ancestor <分支> origin/<默认分支>` 退出码为 0，再 `git -C <主检出> branch -D <分支>`。不为 0 就回到第 5 步，不删分支。
+- 分支没有上游时 `git branch -d` 可能拒绝删除。先确认该分支的提交已包含在约定成果分支中，再清理。包含关系未证实时保留分支。
 - `<分支>` 用该 worktree 里的 `git branch --show-current`。Claude Code 用 EnterWorktree 或 `claude --worktree` 建的分支是 `worktree-<目录名>`。没有 EnterWorktree 时，`/worktree-start` 建的分支与目录同名。
 - remove 被拒时按原因处理，不直接加 `--force`：
   - 有未跟踪但未忽略的文件：确认不需要保留后用 `trash` 删掉再 remove。
@@ -84,7 +87,7 @@ argument-hint: "[名字]"
 
 ## 报告
 
-一行结论（推到默认分支的提交号，是否已发布或为什么没发布，删除了哪些 worktree），再按 worktree 列表：
+一行结论（提交号、实际发布状态、清理或保留的工作区），再按 worktree 列表：
 
 | worktree | 状态 | 证据 |
 |---|---|---|

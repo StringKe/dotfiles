@@ -3,7 +3,7 @@
 #
 # agents、hooks、statusline、worktree 插件与 opencode 配置用符号链接指回仓库 ai/：
 # 在 ~ 里编辑等于改仓库，git status 可见。仓库里删除或改名的条目，对应的旧链接会被清掉。
-# 全局提示词、个人 skills 与 MCP 由 magpie 的 Library 写进两个 agent，本脚本不碰。
+# 共享指令、个人技能与 MCP 由 Magpie Library 分发。
 # ~/.claude/settings.json 由 Claude Code 运行时改写，用 jq 深合并（本地字段保留，仓库同名 key 覆盖）。
 # 被替换的旧文件 / 目录放进废纸篓。
 #
@@ -36,16 +36,20 @@ link() {
 }
 
 merge_claude_settings() {
-    local src="$AI/claude/settings.json" dst="$HOME/.claude/settings.json"
-    mkdir -p "$(dirname "$dst")"
-    if [[ ! -f $dst ]]; then
-        cp "$src" "$dst"
-        log "wrote   $dst"
-        return
+    local src=$1 dst=$2 library=$3 library_compact=false
+    if jq -e 'any(.hooks[]?; .name == "compact-instructions" and .event == "claude:PreCompact")' "$library" >/dev/null 2>&1; then
+        library_compact=true
     fi
-    local tmp="$dst.tmp.$$"
+    mkdir -p "$(dirname "$dst")"
+    local tmp="$dst.tmp.$$" current="$dst"
+    if [[ ! -f $current ]]; then current=/dev/null; fi
     # hooks 的数组按条目合并：rtk、rex 等工具自己加的 hook 留着，`*` 会整组替换掉它们
-    if ! jq -s '(.[0] // {}) as $l | (.[1] // {}) as $r | ($l * $r) | .hooks = (($l.hooks // {}) as $lh | ($r.hooks // {}) as $rh | reduce (($lh + $rh) | keys[]) as $k ({}; .[$k] = (($rh[$k] // []) + (($lh[$k] // []) - ($rh[$k] // []))))) | if .hooks == {} then del(.hooks) else . end' "$dst" "$src" > "$tmp"; then
+    if ! jq -n --slurpfile current "$current" --slurpfile template "$src" --argjson library_compact "$library_compact" '
+        ($current[0] // {}) as $l | ($template[0] // {} | if $library_compact then del(.hooks.PreCompact) else . end) as $r |
+        ($l * $r) | .hooks = (($l.hooks // {}) as $lh | ($r.hooks // {}) as $rh |
+            reduce (($lh + $rh) | keys[]) as $k ({}; .[$k] = (($rh[$k] // []) + (($lh[$k] // []) - ($rh[$k] // []))))) |
+        if .hooks == {} then del(.hooks) else . end
+    ' > "$tmp"; then
         rm -f "$tmp"
         log "error   $dst 不是合法 JSON，修正后重跑"
         return 1
@@ -106,7 +110,7 @@ link "$AI/opencode/tui.json" "$HOME/.config/opencode/tui.json"
 prune_links
 
 # Claude Code 设置
-merge_claude_settings
+merge_claude_settings "$AI/claude/settings.json" "$HOME/.claude/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/library.json"
 
 # 第三方 skill：Rex 自带安装器
 if command -v rex >/dev/null 2>&1; then

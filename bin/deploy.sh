@@ -233,6 +233,69 @@ cmd_sync() {
     log "重开终端或 exec zsh 生效"
 }
 
+magpie_block_matches() {
+    awk '
+        NR == FNR { source[++lines] = $0; next }
+        /^<!-- magpie:begin([[:space:]]|-->|$)/ { begins++; inside = 1; next }
+        /^<!-- magpie:end[[:space:]]*-->$/ {
+            ends++
+            if (!inside || matched != lines) bad = 1
+            inside = 0
+            next
+        }
+        inside && matched < lines { if ($0 != source[++matched]) bad = 1 }
+        END { exit !(begins == 1 && ends == 1 && matched == lines && !bad) }
+    ' "$1" "$2"
+}
+
+check_magpie_library() {
+    local config_dir=${XDG_CONFIG_HOME:-$HOME/.config}
+    local library="$config_dir/magpie/library.json"
+    local source="$DOTFILES_ROOT/ai/AGENTS.md" linked agents agent file checked=0 failed=0
+    local claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude} codex_dir=${CODEX_HOME:-$HOME/.codex}
+    local opencode_dir=${OPENCODE_CONFIG_DIR:-$config_dir/opencode}
+
+    if ! linked=$(jq -er '.instructions.active as $id | .instructions.sets[] | select(.id == $id) | .file' "$library" 2>/dev/null) ||
+        [[ ! -s $source || ! $source -ef $linked ]]; then
+        log "FAIL   Magpie Library 的活动指令组未引用 $source"
+        return 1
+    fi
+    if ! agents=$(jq -er '.instructions.agents | select(length > 0) | .[]' "$library" 2>/dev/null); then
+        log "FAIL   Magpie Library 的活动指令组未选客户端"
+        return 1
+    fi
+
+    while IFS= read -r agent; do
+        case "$agent" in
+            claude) file="$claude_dir/CLAUDE.md" ;;
+            codex)
+                file="$codex_dir/AGENTS.md"
+                if [[ -s $codex_dir/AGENTS.override.md ]]; then file="$codex_dir/AGENTS.override.md"; fi
+                ;;
+            agy|antigravity) file="$HOME/.gemini/config/GEMINI.md" ;;
+            opencode) file="$opencode_dir/AGENTS.md" ;;
+            cursor) file="$HOME/.cursor/rules/magpie.mdc" ;;
+            copilot) file="${COPILOT_HOME:-$HOME/.copilot}/copilot-instructions.md" ;;
+            goose) file="$config_dir/goose/.goosehints" ;;
+            grok) file="${GROK_HOME:-$HOME/.grok}/AGENTS.md" ;;
+            *) log "SKIP   $agent 的指令路径请在 Magpie Library 核对"; continue ;;
+        esac
+        checked=$((checked + 1))
+        if [[ -f $file ]] && magpie_block_matches "$source" "$file"; then
+            log "OK     $agent  $file 中的指令与源一致，且只有一个 Magpie 区块"
+        else
+            log "FAIL   $agent  $file 的区块缺失、重复或过期（运行 magpie library sync）"
+            failed=1
+        fi
+    done <<< "$agents"
+
+    if (( checked == 0 )); then
+        log "FAIL   未核到部署检查支持的 Magpie 指令客户端"
+        return 1
+    fi
+    return "$failed"
+}
+
 cmd_check() {
     local errors=0
     check_file() {
@@ -274,15 +337,7 @@ cmd_check() {
     # AI 配置（bin/setup-ai.sh 负责部署）；bin/setup.sh 记录的模块里没有 ai 时跳过
     local modules="$HOME/.config/dotfiles/modules"
     if [[ ! -f $modules ]] || grep -qx ai "$modules"; then
-        local f
-        for f in "$HOME/.claude/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md"; do
-            if grep -q 'magpie:begin' "$f" 2>/dev/null; then
-                log "OK     $f 含 magpie Library 的提示词"
-            else
-                log "FAIL   $f 没有 magpie Library 的提示词（magpie 里建引用 ai/AGENTS.md 的提示词组后跑 magpie library sync）"
-                errors=$((errors + 1))
-            fi
-        done
+        if ! check_magpie_library; then errors=$((errors + 1)); fi
         if [[ -f $HOME/.claude.json ]] && jq -e '.mcpServers | has("magpie")' "$HOME/.claude.json" >/dev/null; then
             log "OK     ~/.claude.json 有 magpie 的 MCP 入口"
         else
