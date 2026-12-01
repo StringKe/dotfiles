@@ -2,19 +2,19 @@
 # 部署目标: ~/.config/mise/config.toml（bin/deploy.sh init 替换存储根占位符后覆盖写入）
 #
 # - 文件名不能叫 config.toml：mise 会自动加载当前目录与上级目录里的 mise/config.toml，仓库里的占位符还没替换。
-# - [tools] 以本模板为准，init 会覆盖本机 mise use -g 的改动；项目专用版本写在项目的 mise.toml。
+# - [tools] 以本模板为准，init 会覆盖本机 mise use -g 的改动；项目专用版本写在项目的 mise.toml，本机专用的全局工具写在 ~/.config/mise/conf.d/*.toml。
 
 [tools]
-node = "latest"
+node = "lts"
 rust = "latest"
 go = "latest"
 uv = "latest"
 java = "25"
 pnpm = "latest"
 cosign = "latest"
-# fingerprint MCP（private 模式，不走 OAuth）。子包路径 mise 解析不了 latest，只能写具体版本
-"go:github.com/fingerprintjs/fingerprint-mcp-server/cmd/fingerprint-mcp-server" = "0.14.2"
-"go:github.com/korotovsky/slack-mcp-server/cmd/slack-mcp-server" = "1.3.0"
+# fingerprint 与 slack 的 MCP 服务（本地运行，不走 OAuth）
+"go:github.com/fingerprintjs/fingerprint-mcp-server/cmd/fingerprint-mcp-server" = "latest"
+"go:github.com/korotovsky/slack-mcp-server/cmd/slack-mcp-server" = "latest"
 
 [settings]
 # 临时目录里的克隆（AI 会话常用）不逐个 mise trust

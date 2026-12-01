@@ -104,7 +104,7 @@ AI 运行时 stdin 不是终端：`setup.sh` 不进选择界面，要用 `--modu
 - `JAVA_HOME` 由 mise 的 java 设置；python 走 mise / uv；llvm 不进全局 `LDFLAGS`。
 - 安装器往 `~/.zshrc` / `~/.zprofile` 追加的片段会在部署时被覆盖，需要的 PATH 加进 `_dotfiles_setup_path`。
 - Claude Code 的 Bash 工具用交互 zsh 的快照执行命令。`init.zsh` 检测到 `CLAUDECODE` 时关掉 `NOMATCH` / `EQUALS`、打开 `CLOBBER`，不让 zoxide 接管 `cd`，不设 `ls -> eza` 别名。改动只对新开的 Claude Code 会话生效。
-- mise 全局工具在 `config/mise/mise_config.toml`，`init` 会覆盖本机 `mise use -g` 的改动；项目专用版本写进项目的 `mise.toml`。这个文件不能改名叫 `config.toml`：mise 会自动加载当前目录与上级目录里的 `mise/config.toml`，仓库里的占位符还没替换。
+- mise 全局工具在 `config/mise/mise_config.toml`，`init` 会覆盖本机 `mise use -g` 的改动；项目专用版本写进项目的 `mise.toml`，只在本机用的全局工具写进 `~/.config/mise/conf.d/*.toml`（init 不碰）。这个文件不能改名叫 `config.toml`：mise 会自动加载当前目录与上级目录里的 `mise/config.toml`，仓库里的占位符还没替换。
 
 ## 占位符
 
