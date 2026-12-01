@@ -8,9 +8,6 @@
 [mgr]
 cwd = { fg = "blue" }
 
-hovered         = { reversed = true }
-preview_hovered = { underline = true }
-
 find_keyword  = { fg = "yellow", bold = true, italic = true, underline = true }
 find_position = { fg = "magenta", bg = "reset", bold = true, italic = true }
 
@@ -19,16 +16,21 @@ marker_cut      = { fg = "red",     bg = "red" }
 marker_marked   = { fg = "cyan",    bg = "cyan" }
 marker_selected = { fg = "magenta", bg = "magenta" }
 
-tab_active   = { reversed = true }
-tab_inactive = {}
-tab_width    = 1
-
 count_copied   = { fg = "white", bg = "green" }
 count_cut      = { fg = "white", bg = "red" }
 count_selected = { fg = "white", bg = "magenta" }
 
 border_symbol = "│"
 border_style  = { fg = "darkgray" }
+
+[tabs]
+active   = { reversed = true }
+inactive = {}
+
+[indicator]
+parent  = { reversed = true }
+current = { reversed = true }
+preview = { underline = true }
 
 [mode]
 normal_main = { fg = "white", bg = "blue",    bold = true }
@@ -41,19 +43,18 @@ unset_main = { fg = "white", bg = "red",     bold = true }
 unset_alt  = { fg = "red",   bg = "darkgray" }
 
 [status]
-separator_open  = ""
-separator_close = ""
-separator_style = { fg = "darkgray", bg = "darkgray" }
+sep_left  = { open = "", close = "" }
+sep_right = { open = "", close = "" }
 
 progress_label  = { fg = "white", bold = true }
 progress_normal = { fg = "blue",  bg = "darkgray" }
 progress_error  = { fg = "red",   bg = "darkgray" }
 
-permissions_t = { fg = "blue" }
-permissions_r = { fg = "yellow" }
-permissions_w = { fg = "red" }
-permissions_x = { fg = "green" }
-permissions_s = { fg = "darkgray" }
+perm_type  = { fg = "blue" }
+perm_read  = { fg = "yellow" }
+perm_write = { fg = "red" }
+perm_exec  = { fg = "green" }
+perm_sep   = { fg = "darkgray" }
 
 [input]
 border   = { fg = "blue" }
@@ -97,11 +98,9 @@ separator       = "  "
 separator_style = { fg = "darkgray" }
 
 [help]
-on      = { fg = "magenta" }
-run     = { fg = "cyan" }
-desc    = {}
+chord   = { fg = "magenta" }
+action  = {}
 hovered = { reversed = true, bold = true }
-footer  = { fg = "darkgray", bg = "white" }
 
 [notify]
 title_info  = { fg = "cyan" }
