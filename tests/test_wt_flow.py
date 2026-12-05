@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WT_FLOW = str(ROOT / "ai/plugins/worktree/skills/worktree-done/scripts/wt-flow")
+WT_FLOW = str(ROOT / "ai/skills/worktree-done/scripts/wt-flow")
 
 
 def git(cwd: str, *args: str) -> str:

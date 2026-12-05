@@ -91,7 +91,7 @@ main() {
 
     # 跨端共享 CLI 脚本进入 ~/.local/bin（$PATH）
     link "$AI/skills/op-session/scripts/opx" "$HOME/.local/bin/opx"
-    link "$AI/plugins/worktree/skills/worktree-done/scripts/wt-flow" "$HOME/.local/bin/wt-flow"
+    link "$AI/skills/worktree-done/scripts/wt-flow" "$HOME/.local/bin/wt-flow"
     link "$AI/skills/magpie-route/scripts/route-check" "$HOME/.local/bin/route-check"
 
     # opencode 配置

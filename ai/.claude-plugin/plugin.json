@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "description": "跨端共享技能（adversarial-audit、context7-mcp、magpie-route、op-session、work-context、writing-style、worktree-start、worktree-done）",
   "skills": [
-    "./skills",
-    "./plugins/worktree/skills"
+    "./skills"
   ]
 }
