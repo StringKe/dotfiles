@@ -1,5 +1,5 @@
 {
   "name": "dotfiles-claude",
   "version": "1.0.0",
-  "description": "Claude Code 专属子代理与生命周期 hooks"
+  "description": "跨端核心安全护栏与生命周期 hooks（guard-rm、guard-shell-habits、rex-session-start、compact-instructions）与子代理"
 }

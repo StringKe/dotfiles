@@ -71,7 +71,7 @@ class TestStaticInvariants(unittest.TestCase):
                     self.assertTrue(target.is_file(), msg=f"hook 脚本不存在: {target}")
                     self.assertTrue(os.access(target, os.X_OK), msg=f"hook 脚本不可执行: {target}")
                     seen += 1
-        self.assertGreaterEqual(seen, 9)
+        self.assertGreaterEqual(seen, 4)
 
     def test_opencode_jsonc_valid_and_no_haiku_grok(self):
         p = ROOT / "ai/opencode/opencode.jsonc"

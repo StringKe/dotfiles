@@ -86,7 +86,7 @@ AI 运行时 stdin 不是终端：`setup.sh` 不进选择界面，要用 `--modu
 | `brew/<模块>.Brewfile` | `brew bundle` 直接读 | 按选中的模块安装 | `bin/setup.sh`；新模块还要加进 `setup.sh` 的 `MODULES` |
 | `ai/AGENTS.md` | Magpie Library 所选客户端原生指令中的 `magpie:begin` 至 `magpie:end` 区块 | 活动指令组以文件路径引用，Magpie 自动同步或手动运行 `magpie library sync` | 新会话验收实际指令 |
 | `ai/skills/*` | Magpie Library 技能库（从 GitHub `StringKe/dotfiles` 安装并随 `skill auto-update` 自动更新，分发到全部已选客户端） | 在 Magpie Library → 技能从 GitHub 安装 `StringKe/dotfiles` | `magpie library skill update` |
-| `ai/claude/.claude-plugin/plugin.json`、`ai/claude/agents/*`、`ai/claude/hooks/*` | Magpie Library 插件 `dotfiles-claude`（仅分发给 `claude`） | `magpie library plugin import StringKe/dotfiles dotfiles-claude agents=claude` | `magpie library plugin update dotfiles-claude` |
+| `ai/claude/.claude-plugin/plugin.json`、`ai/claude/agents/*`、`ai/claude/hooks/*` | Magpie Library 插件 `dotfiles-claude`（分发给全部支持 hooks/subagents 的客户端） | `magpie library plugin import StringKe/dotfiles dotfiles-claude` | `magpie library plugin update dotfiles-claude` |
 | `ai/claude/statusline-command.sh` | `~/.claude/statusline-command.sh` | 符号链接 | `bin/setup-ai.sh` |
 | `ai/opencode/*` | `~/.config/opencode/` | 符号链接 | `opencode service restart` |
 | `ai/claude/settings.json` | `~/.claude/settings.json` | jq 深合并：本机字段（含 Magpie 写入的 hooks）保留，仓库同名键以仓库为准 | `bin/setup-ai.sh`；仓库里删掉的键要在本机手工删 |
@@ -143,7 +143,7 @@ agent 的每条命令都是新进程，经 1Password 签名会每次弹授权。
 - Claude Code 压缩提示由仓库的 `compact-instructions.sh` 提供。Magpie Library 接管 `compact-instructions` hook 后决定是否启用。首次配置且 Library 未接管时由仓库模板注册。
 - 历史条目通过 Magpie Memory 按需查询。Library 的 Memory 页可独立控制自动摘要。关闭自动摘要时，客户端仍可按各自 MCP 分发读取适用的记忆。
 - Library 保持技能自动更新。上游技能登记到其正式 GitHub 或 Git 目录。仓库或本机应用提供的技能链接实际源，随项目或应用更新。`magpie library skill update` 检查当前记录的上游，并保留已有本地修改。
-- 个人技能全部放在 `ai/skills/*`，由 Magpie Library 直接从 GitHub `StringKe/dotfiles` 扫描安装并自动更新；Claude Code 专属的 `ai/claude/agents/*` 与 `ai/claude/hooks/hooks.json` 通过 `.claude-plugin/marketplace.json` 暴露为 `dotfiles-claude` 插件，由 `magpie library plugin import StringKe/dotfiles dotfiles-claude agents=claude` 接管。新增 hook 在 `ai/claude/hooks/hooks.json` 登记（路径用 `${CLAUDE_PLUGIN_ROOT}/hooks/<脚本>`），提交推送后运行 `magpie library plugin update dotfiles-claude` 同步。
+- 个人技能全部放在 `ai/skills/*`，由 Magpie Library 直接从 GitHub `StringKe/dotfiles` 扫描安装并自动更新；跨端核心安全 hooks（`guard-rm`、`guard-shell-habits`、`rex-session-start`、`compact-instructions`）与子代理通过 `.claude-plugin/marketplace.json` 暴露为 `dotfiles-claude` 插件，由 Magpie Library 分发给本地所有支持的 Agent。新增 hook 在 `ai/claude/hooks/hooks.json` 登记（路径用 `${CLAUDE_PLUGIN_ROOT}/hooks/<脚本>`），提交推送后运行 `magpie library plugin update dotfiles-claude` 同步。
 - `ai/claude/` 里的 `settings.json`（权限、`skillOverrides`、压缩与缓存，不含 `hooks`）与 `statusline-command.sh` 继续由 `bin/setup-ai.sh` 部署；主模型与各档模型由 magpie 写进 `~/.claude/settings.json`，仓库的 `settings.json` 不设 `model`。`ai/opencode/` 只给 opencode：`opencode.jsonc`（权限、图片压缩、内置子代理的模型；`mcp` 段只有 magpie 的入口，模型列表由 magpie 写）和 `tui.json`。上下文压缩用两个 agent 自带的，不装 billion-context，见 skill `magpie-route`。
 - 自定义子代理两个：`Explore`（sonnet，只读搜索）和 `researcher`（sonnet medium，读外部资料与大日志），都不带 CLAUDE.md。
 - `skillOverrides` 把很少用的 skill 设成 `name-only`：列表里只留名字，不带描述。第三方 skill 也在这里设。

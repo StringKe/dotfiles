@@ -6,7 +6,7 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 set -uo pipefail
 
 command -v rex >/dev/null 2>&1 || exit 0
-out=$(rex __internal session-start --agent claude 2>/dev/null) || exit 0
+out=$(rex __internal session-start 2>/dev/null) || exit 0
 [ -n "$out" ] || exit 0
 
 label=""

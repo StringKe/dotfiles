@@ -93,12 +93,6 @@ def main() -> int:
 
         _ = local_headings
 
-    # 6. guard-ask.sh 冲突文案检查
-    if GUARD_ASK.exists():
-        ga = GUARD_ASK.read_text(encoding="utf-8")
-        if re.search(r"架构[^。\n]*自己定", ga):
-            errors.append("ai/claude/hooks/guard-ask.sh: 仍含与 AGENTS.md 冲突的「架构自己定」文案")
-
     if errors:
         for e in errors:
             print(f"FAIL: {e}", file=sys.stderr)

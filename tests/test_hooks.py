@@ -132,34 +132,5 @@ class TestGuardShellHabits(unittest.TestCase):
                 self.assertEqual(p.returncode, exp, msg=f"{label}: {p.stderr}")
 
 
-class TestOtherHooks(unittest.TestCase):
-    def test_guard_file_writes_relative_and_absolute(self):
-        for fp in (".github/workflows/ci.yml", "/repo/.github/workflows/release.yaml"):
-            p = run_hook("guard-file-writes.sh", {"tool_input": {"file_path": fp}})
-            self.assertEqual(p.returncode, 2, msg=fp)
-        p_ok = run_hook("guard-file-writes.sh", {"tool_input": {"file_path": "src/main.py"}})
-        self.assertEqual(p_ok.returncode, 0)
-
-    def test_guard_reply_period_fix_and_short_allow(self):
-        with tempfile.TemporaryDirectory() as td:
-            tr = pathlib.Path(td) / "t.jsonl"
-            # 1. 长纯英文带句点必须拦截（修复前 `.` 误删会漏拦）
-            eng = " ".join(["All tasks are completed and verified done."] * 8)
-            tr.write_text(json.dumps({"type": "assistant", "message": {"content": eng}}) + "\n", encoding="utf-8")
-            p = run_hook("guard-reply.sh", {"transcript_path": str(tr), "stop_hook_active": False})
-            self.assertEqual(p.returncode, 2, msg="长英文回复应被拦截")
-
-            # 2. 短英文确认（<150 字符）必须放行，防死循环
-            tr.write_text(json.dumps({"type": "assistant", "message": {"content": "Done. Fixed."}}) + "\n", encoding="utf-8")
-            p2 = run_hook("guard-reply.sh", {"transcript_path": str(tr), "stop_hook_active": False})
-            self.assertEqual(p2.returncode, 0)
-
-            # 3. 正常中文夹杂代码/路径必须放行
-            zh = "已完成全部检查并修复了 `guard-reply.sh` 的句点匹配问题，详见 `/srv/repo/tests/test_hooks.py`。"
-            tr.write_text(json.dumps({"type": "assistant", "message": {"content": zh}}) + "\n", encoding="utf-8")
-            p3 = run_hook("guard-reply.sh", {"transcript_path": str(tr), "stop_hook_active": False})
-            self.assertEqual(p3.returncode, 0)
-
-
 if __name__ == "__main__":
     unittest.main()
