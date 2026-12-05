@@ -61,21 +61,22 @@ agent 只认角色组。每个模型系列各有大脑（brain）、深度（dee
 ### 模型层
 
 - 「自动创建路由组」保持关闭（`magpie group auto off`）。模型组只保留角色组用到的那几个，是改过的组，关闭后照常生效。新模型要建模型组时直接 `magpie group add "<模型名>" models='<订阅>/<模型>,re:.*/<模型正则>' routing=rotate stays=session`，不用打开自动创建。
-- Claude 模型组写成 `magpie group set auto-claude-opus-5-5 models='claude/claude-opus-5-5,re:.*claude-opus-5[.-]5' routing=expiring stays=session`，用正则收进各家中转，以后新增供应商会自动加进来。GPT 模型组设 `routing=rotate stays=session`。
-- 模型组不能省成在角色组里直接列 `provider/model`：角色组用 `stays=turn` 每轮重选，直接列供应商会让同一会话在几家之间来回换、缓存全丢；模型组的 `stays=session` 把会话固定在一家，`expiring`、`rotate` 决定先用哪家的额度。一个模型只有一家时才在角色组里直接写 `<provider>/<model>`。
+- Kiro 有的 Claude 模型（Opus 5.5、Sonnet 5.5）先用 Kiro 的 credits：`magpie group set auto-claude-opus-5-5 models='kiro/claude-opus-5.5,claude/claude-opus-5-5,re:.*claude-opus-5[.-]5' routing=order stays=turn`，依次是 Kiro、Claude 订阅、正则收进的中转。`order` 下每轮的第一选择固定是 Kiro，缓存不会因换家而丢；`stays=turn` 让 Kiro 暂时不可用时落到后面的会话在下一轮回到 Kiro。Kiro 没有的模型（Fable 5.2）写成 `models='claude/claude-fable-5-2,re:.*claude-fable-5[.-]2' routing=expiring stays=session`。GPT 模型组设 `routing=rotate stays=session`。
+- 模型组不能省成在角色组里直接列 `provider/model`：角色组用 `stays=turn` 每轮重选，直接列供应商会让同一会话在几家之间来回换、缓存全丢；`expiring`、`rotate` 的模型组要用 `stays=session` 把会话固定在一家。一个模型只有一家时才在角色组里直接写 `<provider>/<model>`。
 - 只接受 Claude Code 请求的中转 key，在对应的模型组里加 `pause=<relay>/<model> when="agent is not claude"`。不加的话，其他 agent 的请求被 403 拒绝后，magpie 会让这家暂时休息，Claude Code 也跟着被挤到下一家。
 - 裸模型名的请求（比如老会话发的 `claude-opus-5-5`）也走 `auto/<模型>` 组。
-- Claude 中转的 key 可以给 Claude Code 用，不加 pause。唯一的例外是以 assistant 消息结尾（prefill）的请求：Claude 4.6 及以后的模型在 Anthropic API 上一律拒绝，报 `This model does not support assistant message prefill. The conversation must end with a user message.`（来源：https://platform.claude.com/docs/en/api/errors ），用官方 API key 的中转都会原样转回这个 400，与 key 是否正确无关。Claude 订阅和 Kiro 不经 Anthropic API，接受这种请求。Claude Code 自己的请求以 user 消息结尾，不受影响。magpie 只给 OpenAI 格式（Chat、Responses）的客户端补一条 user 消息重试；Anthropic 格式的客户端原样收到 400，不换下一家，这个会话要发一次「继续」。Claude 模型组用 `expiring`，按量付费的中转排在订阅和 Kiro 之后，只在两者都用完时接手，碰到这种 400 的机会很少。停用或删除供应商后，引用它的规则要一起删：`magpie group set <组> models-=<provider/model>` 会连带删掉指向它的规则；成员已不在组里的规则会让 `magpie group rule rm` 对其他编号报错，先删这一条。新中转用 `claude -p` 或带 Claude Code UA 的 curl 测一次正常请求即可。
+- Claude 中转的 key 可以给 Claude Code 用，不加 pause。唯一的例外是以 assistant 消息结尾（prefill）的请求：Claude 4.6 及以后的模型在 Anthropic API 上一律拒绝，报 `This model does not support assistant message prefill. The conversation must end with a user message.`（来源：https://platform.claude.com/docs/en/api/errors ），用官方 API key 的中转都会原样转回这个 400，与 key 是否正确无关。Claude 订阅和 Kiro 不经 Anthropic API，接受这种请求。Claude Code 自己的请求以 user 消息结尾，不受影响。magpie 只给 OpenAI 格式（Chat、Responses）的客户端补一条 user 消息重试；Anthropic 格式的客户端原样收到 400，不换下一家，这个会话要发一次「继续」。Claude 模型组里按量付费的中转排在 Kiro 和订阅之后，只在两者都用完时接手，碰到这种 400 的机会很少。停用或删除供应商后，引用它的规则要一起删：`magpie group set <组> models-=<provider/model>` 会连带删掉指向它的规则；成员已不在组里的规则会让 `magpie group rule rm` 对其他编号报错，先删这一条。新中转用 `claude -p` 或带 Claude Code UA 的 curl 测一次正常请求即可。
 - 中转只接 Claude 的 key 和只接 OpenAI 的 key 在 magpie 里是两个服务商，比如「鱼鱼连线 Claude」和「鱼鱼连线 OpenAI」。
 - 中转按协议放行模型：GPT 走 `/v1/messages` 常被拒（`This group does not allow /v1/messages dispatch`、「当前分组不允许调度模型」），Gemini 报「不支持当前入口协议」。GPT 用 `magpie model api <provider/model…> responses`；Gemini 先 `magpie provider set <id> gemini=<中转根地址>`，再 `magpie model api <provider/model…> gemini`。换协议后再测，不要按第一次的报错判定这家不支持。
 - GPT 的模型组同样用正则收进中转：`magpie group set auto-gpt-6-1-sol models='codex/gpt-6.1-sol,re:.*/gpt-6\.1-sol' routing=rotate stays=session`。手工改过成员的组不会自动收进新供应商，要写正则。组里只把订阅写成明确成员，中转和 Kiro 一律靠正则收进来：正则匹配的是 `magpie models` 当前的列表，新供应商暴露了同名模型就自动加入，供应商删掉或不再暴露就自动退出；明确写出的成员在供应商删掉后会留下 `not served` 的残项，要手动 `models-=`。所以「自动创建路由组」不用打开，打开后会给每个有两家以上的模型各建一个组，列表又变乱。
-- Kiro 订阅经插件接入：`magpie plugin add @magpie-community/opencode-kiro-auth`，`magpie plugin login kiro`。它提供 Opus 5.5、Sonnet 5.5、Haiku 5.5、Grok 4.7，模型名带点（`kiro/claude-opus-5.5`），Claude 正则写 `[.-]` 才能收进来；没有 Fable。Kiro 会在请求前加约 2000 token 自己的系统提示词，问模型身份时答「Kiro」，属正常。它按月给 credits，Claude 模型组用 `expiring` 时在 Claude 订阅窗口用完后接上。可以登录多个 Kiro 账号，`magpie quota` 逐个列出，用完一个自动换下一个。curl 也能调通，不需要 `pause` 规则。
+- Kiro 订阅经插件接入：`magpie plugin add @magpie-community/opencode-kiro-auth`，`magpie plugin login kiro`。它提供 Opus 5.5、Sonnet 5.5、Haiku 5.5、Grok 4.7，模型名带点（`kiro/claude-opus-5.5`），Claude 正则写 `[.-]` 才能收进来；没有 Fable。Kiro 会在请求前加约 2000 token 自己的系统提示词，问模型身份时答「Kiro」，属正常。它按月给 credits，在 Opus 5.5、Sonnet 5.5 模型组里排第一，credits 用完再到 Claude 订阅。可以登录多个 Kiro 账号，`magpie quota` 逐个列出，用完一个自动换下一个。curl 也能调通，不需要 `pause` 规则。
 
 ### 每个组用哪种路由
 
 | 组 | 路由 | 原因 |
 | --- | --- | --- |
-| Claude 模型组 | `expiring` | Claude 订阅先用，5 小时窗口用完再到中转。中转会按关键词删掉 Claude Code 的部分消息，对话变成以 assistant 结尾，报 `does not support assistant message prefill` 或 `keyword prompt removal left no messages`；400 不会换家，会话卡在这家连续报错 |
+| Opus 5.5、Sonnet 5.5 模型组 | `order` + `stays=turn` | 先用 Kiro 的 credits，再用 Claude 订阅，最后到中转 |
+| Fable 5.2 模型组 | `expiring` | Kiro 没有 Fable。Claude 订阅先用，5 小时窗口用完再到中转。中转会按关键词删掉 Claude Code 的部分消息，对话变成以 assistant 结尾，报 `does not support assistant message prefill` 或 `keyword prompt removal left no messages`；400 不会换家，会话卡在这家连续报错 |
 | GPT 模型组 | `rotate` | Codex 订阅和 OpenAI 中转轮流接新会话，中转的余额用掉，不留着当后备 |
 | 角色组 | `order` | 第一位是指定的模型，后面是同系列的降级 |
 
