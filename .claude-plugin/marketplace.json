@@ -1,0 +1,21 @@
+{
+  "name": "dotfiles",
+  "owner": {
+    "name": "StringKe"
+  },
+  "metadata": {
+    "description": "个人开发环境的共享 AI 技能与 Claude Code 插件集合"
+  },
+  "plugins": [
+    {
+      "name": "dotfiles-skills",
+      "source": "./ai",
+      "description": "跨端共享技能（context7-mcp、magpie-route、op-session、work-context、writing-style、worktree-start、worktree-done）"
+    },
+    {
+      "name": "dotfiles-claude",
+      "source": "./ai/claude",
+      "description": "Claude Code 专属子代理与生命周期 hooks（guard-rm、guard-shell-habits、guard-ask、guard-file-writes、guard-reply、rex-session-start、session-title、compact-instructions）"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# [TOOL] AI 的 agents、hooks、插件与 opencode 配置部署（claude-code / opencode）
+# [TOOL] AI 的原生配置部署（claude-code statusline/settings 与 opencode 配置）
 #
-# agents、hooks、statusline、worktree 插件与 opencode 配置用符号链接指回仓库 ai/：
-# 在 ~ 里编辑等于改仓库，git status 可见。仓库里删除或改名的条目，对应的旧链接会被清掉。
-# 共享指令、个人技能与 MCP 由 Magpie Library 分发。
+# statusline 与 opencode 配置用符号链接指回仓库 ai/：
+# 在 ~ 里编辑等于改仓库，git status 可见。仓库里删除或迁移到插件的条目，对应的旧链接会被清掉。
+# 共享指令、MCP、个人技能（dotfiles-skills）与 Claude agents/hooks（dotfiles-claude）由 Magpie Library 插件统一分发。
 # ~/.claude/settings.json 由 Claude Code 运行时改写，用 jq 深合并（本地字段保留，仓库同名 key 覆盖）。
 # 被替换的旧文件 / 目录放进废纸篓。
 #
@@ -36,16 +36,13 @@ link() {
 }
 
 merge_claude_settings() {
-    local src=$1 dst=$2 library=$3 library_compact=false
-    if jq -e 'any(.hooks[]?; .name == "compact-instructions" and .event == "claude:PreCompact")' "$library" >/dev/null 2>&1; then
-        library_compact=true
-    fi
+    local src=$1 dst=$2
     mkdir -p "$(dirname "$dst")"
     local tmp="$dst.tmp.$$" current="$dst"
     if [[ ! -f $current ]]; then current=/dev/null; fi
-    # hooks 的数组按条目合并：rtk、rex 等工具自己加的 hook 留着，`*` 会整组替换掉它们
-    if ! jq -n --slurpfile current "$current" --slurpfile template "$src" --argjson library_compact "$library_compact" '
-        ($current[0] // {}) as $l | ($template[0] // {} | if $library_compact then del(.hooks.PreCompact) else . end) as $r |
+    # hooks 由 Magpie Library 插件（dotfiles-claude）、rtk 等管理，合并时保留本机已有 hooks
+    if ! jq -n --slurpfile current "$current" --slurpfile template "$src" '
+        ($current[0] // {}) as $l | ($template[0] // {}) as $r |
         ($l * $r) | .hooks = (($l.hooks // {}) as $lh | ($r.hooks // {}) as $rh |
             reduce (($lh + $rh) | keys[]) as $k ({}; .[$k] = (($rh[$k] // []) + (($lh[$k] // []) - ($rh[$k] // []))))) |
         if .hooks == {} then del(.hooks) else . end
@@ -58,7 +55,7 @@ merge_claude_settings() {
     log "merged  $dst"
 }
 
-# rex skill setup 追加的 SessionStart hook 与 rex-session-start.sh 跑同一条命令，留着会把 Rex 说明注入两遍。
+# rex skill setup 追加的 SessionStart hook 与 dotfiles-claude 的 rex-session-start.sh 跑同一条命令，留着会把 Rex 说明注入两遍。
 drop_rex_session_hook() {
     local dst="$HOME/.claude/settings.json" tmp
     [[ -f $dst ]] || return 0
@@ -70,7 +67,7 @@ drop_rex_session_hook() {
     fi
 }
 
-# 仓库里删除或改名的条目：清掉本脚本以前建的、本次不再建的指回 ai/ 的链接
+# 仓库里删除或迁移到 Magpie 插件的条目：清掉本脚本以前建的、本次不再建的指回 ai/ 的链接
 prune_links() {
     local dir entry keep
     for dir in "$HOME/.claude/rules" "$HOME/.claude/hooks" "$HOME/.claude/agents" "$HOME/.claude/skills" \
@@ -88,20 +85,8 @@ prune_links() {
     done
 }
 
-# Claude Code agents / hooks / statusline
-for f in "$AI"/claude/agents/*.md; do
-    link "$f" "$HOME/.claude/agents/${f##*/}"
-done
-for f in "$AI"/claude/hooks/*.sh; do
-    link "$f" "$HOME/.claude/hooks/${f##*/}"
-done
+# Claude Code statusline（agents 与 hooks 由 Magpie Library 插件 dotfiles-claude 管理）
 link "$AI/claude/statusline-command.sh" "$HOME/.claude/statusline-command.sh"
-
-# 个人插件：~/.agents/plugins 放整个插件；插件里的 skill 与 ai/skills/* 一样由 magpie Library 分发
-for p in "$AI"/plugins/*/; do
-    p=${p%/}
-    link "$p" "$HOME/.agents/plugins/${p##*/}"
-done
 
 # opencode 配置
 link "$AI/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc"
@@ -110,7 +95,7 @@ link "$AI/opencode/tui.json" "$HOME/.config/opencode/tui.json"
 prune_links
 
 # Claude Code 设置
-merge_claude_settings "$AI/claude/settings.json" "$HOME/.claude/settings.json" "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/library.json"
+merge_claude_settings "$AI/claude/settings.json" "$HOME/.claude/settings.json"
 
 # 第三方 skill：Rex 自带安装器
 if command -v rex >/dev/null 2>&1; then
@@ -127,4 +112,7 @@ fi
 
 log ""
 log "MCP 的 key / token 按 config/zsh/zsh_secrets.template 在 ~/.zsh_secrets 填写"
-log "全局提示词、个人 skills 与 MCP 在 magpie 的 Library 里管理（magpie library）"
+log "个人技能与 Claude 插件由 Magpie Library 接管："
+log "  magpie library plugin import StringKe/dotfiles dotfiles-skills"
+log "  magpie library plugin import StringKe/dotfiles dotfiles-claude agents=claude"
+log "  后续更新：magpie library plugin update dotfiles-skills && magpie library plugin update dotfiles-claude"

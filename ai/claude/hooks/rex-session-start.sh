@@ -12,6 +12,8 @@ out=$(rex __internal session-start --agent claude 2>/dev/null) || exit 0
 label=""
 if [ -n "${REX_SESSION:-}" ]; then
     label=$(rex session inspect "$REX_SESSION" --json 2>/dev/null | jq -r '.label // ""' 2>/dev/null) || label=""
+elif [ -n "${REX_BLOCK:-}" ]; then
+    label=$(rex session inspect --json 2>/dev/null | jq -r '.label // ""' 2>/dev/null) || label=""
 fi
 
 if [ -z "$label" ]; then
@@ -20,5 +22,5 @@ if [ -z "$label" ]; then
 fi
 
 printf '%s\n' "$out" | awk 'BEGIN { skip = 0 } /^Name the session/ { skip = 1 } skip && /^[[:space:]]*$/ { skip = 0; next } !skip'
-printf '\n本会话已命名为 %s，当前 pane 是它里面的一个 tab。不要执行 rex session rename；要给本 tab 起名用 rex window rename。\n' "$label"
+printf '\n本会话已命名为 %s，当前 pane 是它里面的一个 tab。不要执行 rex session rename；要给本 tab 起名用 rex window rename 与 rex block rename。\n' "$label"
 exit 0

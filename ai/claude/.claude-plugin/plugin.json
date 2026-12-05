@@ -1,0 +1,5 @@
+{
+  "name": "dotfiles-claude",
+  "version": "1.0.0",
+  "description": "Claude Code 专属子代理与生命周期 hooks"
+}
