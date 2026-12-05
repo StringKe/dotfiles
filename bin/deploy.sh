@@ -344,6 +344,22 @@ cmd_check() {
             log "FAIL   ~/.claude.json 没有 magpie 的 MCP 入口（跑 magpie library sync）"
             errors=$((errors + 1))
         fi
+        if [[ -f $DOTFILES_ROOT/tests/check_ai_docs.py ]]; then
+            if python3 "$DOTFILES_ROOT/tests/check_ai_docs.py" >/dev/null; then
+                log "OK     AI 文档与常驻预算静态检查通过"
+            else
+                log "FAIL   AI 文档与常驻预算静态检查未通过（运行 python3 $DOTFILES_ROOT/tests/check_ai_docs.py）"
+                errors=$((errors + 1))
+            fi
+        fi
+        if command -v magpie >/dev/null 2>&1 && [[ -x $DOTFILES_ROOT/ai/skills/magpie-route/scripts/route-check ]]; then
+            if "$DOTFILES_ROOT/ai/skills/magpie-route/scripts/route-check" --static >/dev/null; then
+                log "OK     Magpie 路由与网关静态不变量检查通过"
+            else
+                log "FAIL   Magpie 路由与网关静态检查未通过（运行 route-check --static）"
+                errors=$((errors + 1))
+            fi
+        fi
     fi
 
     log ""

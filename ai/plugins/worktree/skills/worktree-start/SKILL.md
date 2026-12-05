@@ -1,6 +1,6 @@
 ---
 name: worktree-start
-description: "进入隔离 worktree。Claude Code 调用 EnterWorktree，会话切到 .claude/worktrees/<名字>，分支为 worktree-<名字>，基线是 origin 默认分支。工作区干净且会话没用 --name 或 /rename 起名时，交互退出会删掉 worktree 和分支。没有 EnterWorktree 时用 git worktree add，会话目录不变，退出不删。用户运行 /worktree-start 或 /worktree-start <名字>，或任务需要隔离检出时使用，AI 自己调用，不交给用户。"
+description: "进入隔离 worktree（从 origin 默认分支创建；用户运行 /worktree-start 或修改应用代码时 AI 自行调用）。"
 user-invocable: true
 argument-hint: "[名字]"
 ---

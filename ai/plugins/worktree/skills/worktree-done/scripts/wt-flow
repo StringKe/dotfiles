@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""wt-flow: worktree 只读聚合诊断与单目标确定性执行器。
+
+子命令：
+  wt-flow inspect [--repo DIR] [--json]
+  wt-flow cleanup --path <ABS_PATH> [--dry-run | --apply]
+  wt-flow sync-main [--repo DIR] [--dry-run | --apply]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+
+def git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", cwd, *args],
+        text=True,
+        capture_output=True,
+        check=check,
+    )
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def detect_default_branch(repo: str) -> str:
+    p = git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False)
+    if p.returncode == 0 and p.stdout.strip():
+        return p.stdout.strip().removeprefix("origin/")
+    for cand in ("main", "master"):
+        if git(repo, "show-ref", "--verify", f"refs/heads/{cand}", check=False).returncode == 0:
+            return cand
+    return "main"
+
+
+def list_worktrees(repo: str) -> list[dict]:
+    out = git(repo, "worktree", "list", "--porcelain").stdout
+    items: list[dict] = []
+    cur: dict = {}
+    for line in out.splitlines() + [""]:
+        if not line.strip():
+            if cur:
+                items.append(cur)
+                cur = {}
+            continue
+        if line.startswith("worktree "):
+            cur["path"] = os.path.realpath(line.split(" ", 1)[1].strip())
+        elif line.startswith("HEAD "):
+            cur["head"] = line.split(" ", 1)[1].strip()
+        elif line.startswith("branch "):
+            cur["branch"] = line.split(" ", 1)[1].strip().removeprefix("refs/heads/")
+        elif line == "detached":
+            cur["detached"] = True
+        elif line.startswith("locked"):
+            cur["locked"] = True
+            cur["lock_reason"] = line.split(" ", 1)[1].strip() if " " in line else ""
+        elif line.startswith("prunable"):
+            cur["prunable"] = True
+    return items
+
+
+def inspect_submodule_state(wt_path: str) -> tuple[bool, bool]:
+    """返回 (submodule_dirty, submodule_unpushed)。"""
+    p = git(wt_path, "submodule", "status", check=False)
+    if p.returncode != 0 or not p.stdout.strip():
+        return False, False
+    dirty = False
+    unpushed = False
+    for line in p.stdout.splitlines():
+        if not line.strip():
+            continue
+        if line[0] in ("+", "-", "U"):
+            dirty = True
+        parts = line.strip().split()
+        if len(parts) >= 2:
+            sub_dir = os.path.join(wt_path, parts[1])
+            if os.path.isdir(sub_dir):
+                if git(sub_dir, "status", "--porcelain", check=False).stdout.strip():
+                    dirty = True
+                # 检查 submodule 是否有本地未推送提交
+                up = git(sub_dir, "rev-list", "--count", "@{u}..HEAD", check=False)
+                if up.returncode == 0 and up.stdout.strip().isdigit() and int(up.stdout.strip()) > 0:
+                    unpushed = True
+    return dirty, unpushed
+
+
+def inspect_repo(repo: str) -> dict:
+    wts = list_worktrees(repo)
+    if not wts:
+        raise RuntimeError(f"无法读取 {repo} 的 worktree 列表")
+    main_path = wts[0]["path"]
+    default_branch = detect_default_branch(main_path)
+    base_ref = f"origin/{default_branch}"
+    if git(main_path, "rev-parse", "--verify", base_ref, check=False).returncode != 0:
+        base_ref = default_branch
+
+    enriched = []
+    for idx, wt in enumerate(wts):
+        p = wt["path"]
+        exists = os.path.isdir(p)
+        dirty = bool(git(p, "status", "--porcelain", check=False).stdout.strip()) if exists else False
+        sub_dirty, sub_unpushed = inspect_submodule_state(p) if exists else (False, False)
+
+        head = wt.get("head", "")
+        is_ancestor = False
+        if head:
+            is_ancestor = git(main_path, "merge-base", "--is-ancestor", head, base_ref, check=False).returncode == 0
+
+        lock_pid = None
+        lock_pid_alive = False
+        if wt.get("locked"):
+            m = re.search(r"\bpid[=:\s]+(\d+)", wt.get("lock_reason", ""), re.I)
+            if m:
+                lock_pid = int(m.group(1))
+                lock_pid_alive = pid_alive(lock_pid)
+
+        enriched.append(
+            {
+                "path": p,
+                "is_main": idx == 0,
+                "exists": exists,
+                "branch": wt.get("branch", ""),
+                "head": head,
+                "dirty": dirty,
+                "submodule_dirty": sub_dirty,
+                "submodule_unpushed": sub_unpushed,
+                "is_ancestor": is_ancestor,
+                "locked": bool(wt.get("locked")),
+                "lock_reason": wt.get("lock_reason", ""),
+                "lock_pid": lock_pid,
+                "lock_pid_alive": lock_pid_alive,
+                "prunable": bool(wt.get("prunable")),
+            }
+        )
+
+    return {
+        "main_path": main_path,
+        "default_branch": default_branch,
+        "base_ref": base_ref,
+        "worktrees": enriched,
+    }
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    info = inspect_repo(args.repo)
+    print(json.dumps(info, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    target = os.path.realpath(args.path)
+    if not os.path.isabs(args.path):
+        print("FAIL: --path 必须传入精确绝对路径（禁止模糊或批量清理）", file=sys.stderr)
+        return 2
+
+    repo_probe = target if os.path.isdir(target) else os.getcwd()
+    info = inspect_repo(repo_probe)
+    main_path = info["main_path"]
+    wt = next((w for w in info["worktrees"] if w["path"] == target), None)
+    if wt is None:
+        print(f"FAIL: {target} 不在当前仓库的 worktree 列表中", file=sys.stderr)
+        return 2
+    if wt["is_main"]:
+        print(f"FAIL: 禁止清理主检出目录 {target}", file=sys.stderr)
+        return 2
+
+    reasons = []
+    if wt["dirty"]:
+        reasons.append("工作区存在未提交改动")
+    if wt["submodule_dirty"]:
+        reasons.append("submodule 存在未提交改动")
+    if wt["submodule_unpushed"]:
+        reasons.append("submodule 存在未推送提交")
+    if not wt["is_ancestor"]:
+        reasons.append(f"分支提交尚未合入 {info['base_ref']}（merge-base --is-ancestor 失败）")
+    if wt["locked"] and wt["lock_pid_alive"]:
+        reasons.append(f"worktree 被活跃进程锁住（pid={wt['lock_pid']}）")
+    if wt["locked"] and wt["lock_pid"] is None:
+        reasons.append(f"worktree 已加锁且无 pid 信息（reason={wt['lock_reason'] or 'none'}）")
+
+    if reasons:
+        print("FAIL: 安全校验未通过，拒绝清理：", file=sys.stderr)
+        for r in reasons:
+            print(f"  - {r}", file=sys.stderr)
+        return 2
+
+    plan: list[list[str]] = []
+    if wt["locked"]:
+        plan.append(["git", "-C", main_path, "worktree", "unlock", target])
+    if wt["exists"]:
+        plan.append(["git", "-C", main_path, "worktree", "remove", target])
+    else:
+        plan.append(["git", "-C", main_path, "worktree", "prune"])
+    if wt["branch"]:
+        plan.append(["git", "-C", main_path, "branch", "-d", wt["branch"]])
+
+    if not args.apply:
+        print(json.dumps({"mode": "dry-run", "target": target, "plan": plan}, ensure_ascii=False, indent=2))
+        return 0
+
+    for step in plan:
+        subprocess.run(step, check=True)
+    print(json.dumps({"mode": "applied", "target": target, "executed": plan}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_sync_main(args: argparse.Namespace) -> int:
+    info = inspect_repo(args.repo)
+    main_path = info["main_path"]
+    default_branch = info["default_branch"]
+    main_wt = info["worktrees"][0]
+
+    if main_wt["dirty"]:
+        print(f"FAIL: 主检出 {main_path} 工作区不干净，拒绝自动同步（禁止 stash/reset）", file=sys.stderr)
+        return 2
+
+    if main_wt["branch"] == default_branch:
+        plan = [["git", "-C", main_path, "pull", "--ff-only", "origin", default_branch]]
+    else:
+        plan = [["git", "-C", main_path, "fetch", "origin", f"{default_branch}:{default_branch}"]]
+
+    if not args.apply:
+        print(json.dumps({"mode": "dry-run", "main_path": main_path, "plan": plan}, ensure_ascii=False, indent=2))
+        return 0
+
+    for step in plan:
+        subprocess.run(step, check=True)
+    print(json.dumps({"mode": "applied", "main_path": main_path, "executed": plan}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="wt-flow")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_ins = sub.add_parser("inspect")
+    p_ins.add_argument("--repo", default=os.getcwd())
+    p_ins.add_argument("--json", action="store_true", default=True)
+    p_ins.set_defaults(func=cmd_inspect)
+
+    p_cln = sub.add_parser("cleanup")
+    p_cln.add_argument("--path", required=True)
+    g = p_cln.add_mutually_exclusive_group()
+    g.add_argument("--dry-run", action="store_true", default=True)
+    g.add_argument("--apply", action="store_true", default=False)
+    p_cln.set_defaults(func=cmd_cleanup)
+
+    p_sync = sub.add_parser("sync-main")
+    p_sync.add_argument("--repo", default=os.getcwd())
+    g2 = p_sync.add_mutually_exclusive_group()
+    g2.add_argument("--dry-run", action="store_true", default=True)
+    g2.add_argument("--apply", action="store_true", default=False)
+    p_sync.set_defaults(func=cmd_sync_main)
+
+    args = parser.parse_args()
+    try:
+        return args.func(args)
+    except subprocess.CalledProcessError as exc:
+        print(f"FAIL: 命令执行失败: {exc}", file=sys.stderr)
+        return exc.returncode or 1
+    except Exception as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

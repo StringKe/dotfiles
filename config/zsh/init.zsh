@@ -241,6 +241,15 @@ if command -v starship &>/dev/null; then
 fi
 (( $+functions[_prof] )) && _prof "starship init (init.zsh DONE)"
 
+# 仅输出 ~/.zsh_secrets 中定义的环境变量名，绝不打印密钥明文。
+function list-secret-keys() {
+    local f="${1:-$HOME/.zsh_secrets}"
+    [[ -f $f ]] || { echo "list-secret-keys: 未找到 $f" >&2; return 1; }
+    grep -E '^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$f" \
+        | sed -E 's/^export[[:space:]]+//; s/=.*//' \
+        | sort -u
+}
+
 # Claude Code 的 Bash 工具从交互 shell 快照继承选项；AI 按 bash 习惯写 glob、`=` 与 `>`。
 if [[ -n $CLAUDECODE ]]; then
     unsetopt NOMATCH EQUALS

@@ -1,6 +1,6 @@
 ---
 name: op-session
-description: agent 调用 1Password CLI 的方式：所有 op 命令（item list/get、vault list、read、run、inject、whoami 等）改用本 skill 的 opx，参数与 op 相同。直接跑 op 时每个新进程都要用户按一次 Touch ID，opx 把请求交给 Rex 会话 op-broker 里的常驻终端执行，授权一次后最多 12 小时不再弹窗。
+description: 用 opx 替代 op 调用 1Password CLI（走 Rex 常驻 op-broker，避免每次弹 Touch ID）。
 ---
 
 # op-session
@@ -12,9 +12,9 @@ description: agent 调用 1Password CLI 的方式：所有 op 命令（item list
 ## 用法
 
 ```bash
-~/.claude/skills/op-session/scripts/opx vault list --account <账号>.1password.com
-~/.claude/skills/op-session/scripts/opx item get <条目> --vault '<vault>' --account <账号>.1password.com --format json
-~/.claude/skills/op-session/scripts/opx run --env-file .env.op -- aws sts get-caller-identity
+opx vault list --account <账号>.1password.com
+opx item get <条目> --vault '<vault>' --account <账号>.1password.com --format json
+opx run --env-file .env.op -- aws sts get-caller-identity
 ```
 
 - 参数与 `op` 完全相同，不写 `op` 本身。

@@ -10,7 +10,7 @@
     {
       "name": "dotfiles-skills",
       "source": "./ai",
-      "description": "跨端共享技能（context7-mcp、magpie-route、op-session、work-context、writing-style、worktree-start、worktree-done）"
+      "description": "跨端共享技能（adversarial-audit、context7-mcp、magpie-route、op-session、work-context、writing-style、worktree-start、worktree-done）"
     },
     {
       "name": "dotfiles-claude",

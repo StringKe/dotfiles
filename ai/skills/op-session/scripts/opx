@@ -6,7 +6,8 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 set -uo pipefail
 umask 077
 
-here=$(cd "$(dirname "$0")" && pwd)
+real_self=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")
+here=$(dirname "$real_self")
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/op-broker"
 timeout=${OPX_TIMEOUT:-300}
 

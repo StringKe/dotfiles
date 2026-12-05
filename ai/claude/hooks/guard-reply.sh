@@ -19,7 +19,8 @@ verdict=$(printf '%s' "$text" | jq -Rrs '
     gsub("```[\\s\\S]*?```"; " ")
     | gsub("`[^`\n]*`"; " ")
     | gsub("https?://[^\\s)）]+"; " ")
-    | gsub("[^\\s]*[/._][^\\s]*"; " ")
+    | gsub("[^\\s]*[/_][^\\s]*"; " ")
+    | gsub("[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+"; " ")
     | . as $t
     | ([$t | match("\\p{Han}"; "g")] | length) as $han
     | ([$t | match("[A-Za-z]"; "g")] | length) as $latin

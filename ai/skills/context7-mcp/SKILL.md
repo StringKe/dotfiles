@@ -1,6 +1,6 @@
 ---
 name: context7-mcp
-description: 用 Context7 MCP 取库、框架、SDK、CLI 与云服务的当前文档。用户问 API 写法、配置、版本迁移、框架专有的报错、安装步骤、CLI 参数，或代码里要调用一个第三方库的接口时使用，再熟的库也查，训练数据可能过期。不用于重构、从零写脚本、业务逻辑排查与通用编程概念。
+description: 用 Context7 MCP 查第三方库、框架、SDK、CLI 与云服务的当前官方文档（写 API、配置、迁移与专有报错时使用）。
 ---
 
 # Context7 MCP

@@ -1,7 +1,27 @@
-# 公开仓库：ai/ 下的文件经符号链接在 ~ 里编辑，提交前用 gitleaks 拦截明文密钥。
+# 公开仓库：ai/ 下的文件经符号链接在 ~ 里编辑，提交前用 gitleaks 拦截明文密钥，并运行离线静态门禁。
 # 启用: pre-commit install（bin/setup-ai.sh 会执行）
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
       - id: gitleaks
+  - repo: local
+    hooks:
+      - id: check-ai-docs
+        name: AI 文档与常驻预算静态门禁
+        entry: python3 tests/check_ai_docs.py
+        language: system
+        pass_filenames: false
+        files: ^(CLAUDE\.md|ai/|tests/check_ai_docs\.py)
+      - id: test-hooks
+        name: Claude hooks 回归与 Fuzz 测试
+        entry: python3 -m unittest tests/test_hooks.py
+        language: system
+        pass_filenames: false
+        files: ^(ai/claude/hooks/|tests/test_hooks\.py)
+      - id: test-static-invariants
+        name: 静态不变量与配置合并测试
+        entry: python3 -m unittest tests/test_static_invariants.py
+        language: system
+        pass_filenames: false
+        files: ^(ai/|bin/setup-ai\.sh|tests/test_static_invariants\.py)

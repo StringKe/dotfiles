@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""route-check: Magpie 路由静态不变量检查（默认 0 token）与受控低成本动态探测。
+
+用法：
+  route-check [--static]              # 0 token、0 副作用校验活跃路由组、端口与配置
+  route-check --probe [--allow-relay] # 受控探测（max_tokens=1, <= 6 请求, 随机 nonce）
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.request
+import uuid
+
+ALLOWED_ROLE_GROUPS = {
+    "group/claude-brain",
+    "group/claude-deep",
+    "group/claude-worker",
+    "group/gpt-brain",
+    "group/gpt-deep",
+    "group/gpt-worker",
+}
+EXPECTED_BASE_URL = "http://127.0.0.1:3425"
+
+
+def check_static() -> tuple[bool, list[str], list[str]]:
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    # 1. 解析真实 magpie groups（排除 removed: 行）
+    try:
+        out = subprocess.check_output(["magpie", "groups"], text=True, stderr=subprocess.STDOUT, timeout=10)
+    except Exception as exc:
+        errors.append(f"无法执行 magpie groups: {exc}")
+        return False, errors, warnings
+
+    active_lines = []
+    role_groups: set[str] = set()
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("removed:") or line.startswith("NAME"):
+            continue
+        active_lines.append(line)
+        if "haiku" in line.lower():
+            errors.append(f"活跃路由组包含禁止的 haiku: {line}")
+        if "grok" in line.lower():
+            errors.append(f"活跃路由组包含禁止的 grok: {line}")
+        for tok in line.split():
+            if tok.startswith("group/") and not tok.startswith("group/auto-"):
+                role_groups.add(tok)
+
+    unexpected = role_groups - ALLOWED_ROLE_GROUPS
+    if unexpected:
+        errors.append(f"存在非约定角色组: {sorted(unexpected)}")
+
+    # 2. 校验 ~/.claude/settings.json 的 ANTHROPIC_BASE_URL
+    settings_path = pathlib.Path.home() / ".claude/settings.json"
+    if settings_path.is_file():
+        try:
+            data = json.loads(settings_path.read_text(encoding="utf-8"))
+            base_url = (data.get("env") or {}).get("ANTHROPIC_BASE_URL", "")
+            if base_url != EXPECTED_BASE_URL:
+                errors.append(f"~/.claude/settings.json 的 env.ANTHROPIC_BASE_URL={base_url!r} != {EXPECTED_BASE_URL!r}")
+        except Exception as exc:
+            errors.append(f"无法解析 ~/.claude/settings.json: {exc}")
+
+    # 3. 校验本地 Magpie 网关 /v1/models 可达
+    try:
+        req = urllib.request.Request(f"{EXPECTED_BASE_URL}/v1/models", method="GET")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            if resp.status != 200:
+                errors.append(f"{EXPECTED_BASE_URL}/v1/models 返回 HTTP {resp.status}")
+    except Exception as exc:
+        errors.append(f"Magpie 本地网关 {EXPECTED_BASE_URL}/v1/models 不可达: {exc}")
+
+    # 4. 校验本机 ~/.claude/agents/reviewer.md（不存在降级 WARN/SKIP）
+    reviewer = pathlib.Path.home() / ".claude/agents/reviewer.md"
+    if not reviewer.is_file():
+        warnings.append("SKIP: ~/.claude/agents/reviewer.md 不存在（由 Magpie Library 分发）")
+    else:
+        rtext = reviewer.read_text(encoding="utf-8", errors="ignore")
+        if "tools: Read, Glob, Grep" not in rtext or "permissionMode: plan" not in rtext:
+            errors.append("~/.claude/agents/reviewer.md 缺少 tools: Read, Glob, Grep 或 permissionMode: plan")
+
+    # 5. 逃生口审计计数摘要（只读提示）
+    audit_log = pathlib.Path(os.environ.get("XDG_STATE_HOME", str(pathlib.Path.home() / ".local/state"))) / "ai-hooks/escape-audit.jsonl"
+    if audit_log.is_file():
+        count = sum(1 for _ in audit_log.open(encoding="utf-8", errors="ignore"))
+        warnings.append(f"INFO: escape-audit.jsonl 记录 {count} 次逃生口放行")
+
+    return len(errors) == 0, errors, warnings
+
+
+def group_has_unguarded_relay(group_id: str) -> bool:
+    """检查目标组配置中是否存在未配 pause 的第三方中转（防止 curl 打出 403 冷却）。"""
+    gid = group_id.removeprefix("group/")
+    try:
+        out = subprocess.check_output(["magpie", "group", gid], text=True, stderr=subprocess.STDOUT, timeout=5)
+    except Exception:
+        return True
+    has_pause = "pause" in out.lower()
+    # 含非官方订阅/自建前缀（如含多段自定义 relay）且无 pause 时默认视为需保护
+    if not has_pause and re.search(r"\b(relay|wand|yylx|api-)\S*", out, re.I):
+        return True
+    return False
+
+
+def run_probe(allow_relay: bool) -> int:
+    ok, errors, warnings = check_static()
+    for w in warnings:
+        print(w)
+    if not ok:
+        for e in errors:
+            print(f"FAIL: {e}", file=sys.stderr)
+        return 1
+
+    probed = 0
+    for grp in sorted(ALLOWED_ROLE_GROUPS):
+        if probed >= 6:
+            break
+        if not allow_relay and group_has_unguarded_relay(grp):
+            print(f"SKIP {grp}: 检测到未配 pause 的第三方中转，跳过以避免 403 冷却（加 --allow-relay 强制探测）")
+            continue
+        nonce = uuid.uuid4().hex[:8]
+        payload = json.dumps(
+            {
+                "model": grp,
+                "max_tokens": 1,
+                "messages": [{"role": "user", "content": f"ping {nonce}"}],
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"{EXPECTED_BASE_URL}/v1/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                probed += 1
+                print(f"OK   {grp}: HTTP {resp.status}")
+        except Exception as exc:
+            print(f"FAIL {grp}: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="route-check")
+    parser.add_argument("--static", action="store_true", default=True, help="仅执行 0 token 静态与健康检查（默认）")
+    parser.add_argument("--probe", action="store_true", default=False, help="执行受控动态探测（max_tokens=1, <= 6 次）")
+    parser.add_argument("--allow-relay", action="store_true", default=False, help="允许对无 pause 的中转组发起探测")
+    args = parser.parse_args()
+
+    if args.probe:
+        return run_probe(args.allow_relay)
+
+    ok, errors, warnings = check_static()
+    for w in warnings:
+        print(w)
+    if not ok:
+        for e in errors:
+            print(f"FAIL: {e}", file=sys.stderr)
+        return 1
+    print("PASS: route-check --static")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

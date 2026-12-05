@@ -1,6 +1,6 @@
 ---
 name: worktree-done
-description: "收尾当前、本会话创建或用户点名的 worktree。核对改动归属和授权，按获准范围提交、验证、合入、推送、清理或保留。用户运行 /worktree-done 或工作完成时，AI 可自行执行已获准的步骤。"
+description: "收尾当前或本会话创建的 worktree：核对归属与授权，按获准范围提交、验证、合入、推送或清理（/worktree-done）。"
 user-invocable: true
 argument-hint: "[名字]"
 ---

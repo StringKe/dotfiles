@@ -17,7 +17,10 @@
     "deny": [
       "Artifact",
       "RemoteTrigger",
-      "Skill(schedule)"
+      "Skill(schedule)",
+      "Read(~/.ssh/**)",
+      "Edit(~/.ssh/**)",
+      "Write(~/.ssh/**)"
     ],
     "defaultMode": "bypassPermissions"
   },

@@ -5,3 +5,6 @@
 *.zwc
 .claude/worktrees/
 .local/
+
+__pycache__/
+*.pyc
