@@ -113,7 +113,7 @@ class TestStaticInvariants(unittest.TestCase):
             )
             env = os.environ.copy()
             env["HOME"] = td
-            p = subprocess.run(["bash", "-c", cmd], env=env, text=True, capture_output=True)
+            p = subprocess.run(["bash", "-c", cmd], env=env, cwd=td, text=True, capture_output=True)
             self.assertEqual(p.returncode, 0, msg=p.stderr)
             merged = json.loads(dst.read_text(encoding="utf-8"))
             self.assertEqual(merged["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:3425")

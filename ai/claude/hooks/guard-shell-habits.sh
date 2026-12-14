@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # guard-shell-habits.sh - PreToolUse(Bash) hook：仅拦截不可逆、多会话污染与对外副作用高危命令。
 #   1. git ... add -A / . / -u 与 git ... commit -a（含 git -C <dir>）-> 逐路径暂存，保护并发会话
 #   2. brew bundle cleanup -> 绝对硬禁（改用 brew autoremove / brew uninstall）

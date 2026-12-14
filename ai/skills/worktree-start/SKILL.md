@@ -35,7 +35,7 @@ EnterWorktree 或 `git worktree add` 被拒时，报出拒绝来源（权限设�
 - 分支：`worktree-<名字>`
 - 基线：`worktree.baseRef` 为 `fresh` 时是刚 fetch 的 `origin/<默认分支>`，不带主检出的未提交改动
 
-进入后执行 `git config --worktree worktree.plugin worktree`。已有这个值就不改。
+进入后执行 `git config --worktree worktree.plugin worktree`。已有这个值就不改。新目录里有 `.mise.toml`、`mise.toml` 或 `.mise/config.toml` 且本机装了 mise 时，执行 `mise trust --quiet <该文件>`，避免 mise shim 和依赖它的 hook 在新目录报「not trusted」。
 
 之后的读、改、测试、git 都在这个目录。先不复制 `vendor/`、`node_modules/`。要跑测试时按 `/worktree-done` 的验证一节再补。任务碰到 submodule 时，再 `git submodule update --init <路径>`。
 
@@ -59,6 +59,8 @@ Grok 和 OpenCode 走这里。本会话的工作目录不变，退出不删除�
 git worktree add -b <名字> .claude/worktrees/<名字> origin/<默认分支>
 git -C .claude/worktrees/<名字> config --worktree worktree.plugin worktree
 ```
+
+新目录里有 mise 配置文件时同样执行 `mise trust --quiet <该文件>`。
 
 分支名是 `<名字>`。之后的读、改、测试、git 都用该目录的绝对路径。不在主检出改文件。收尾用 `/worktree-done`。
 

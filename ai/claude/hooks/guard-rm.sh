@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # guard-rm.sh - PreToolUse hook: 拦截 AI 真删文件的 rm / unlink / find -delete，强制改用 trash（进回收站）
 #
 # 行为:
