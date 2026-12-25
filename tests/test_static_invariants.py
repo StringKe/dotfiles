@@ -73,20 +73,24 @@ class TestStaticInvariants(unittest.TestCase):
                     seen += 1
         self.assertGreaterEqual(seen, 4)
 
-    def test_opencode_jsonc_valid_and_no_haiku_grok(self):
+    def test_opencode_jsonc_valid_and_no_legacy_haiku_or_grok(self):
         p = ROOT / "ai/opencode/opencode.jsonc"
         raw = p.read_text(encoding="utf-8")
         cleaned = strip_jsonc(raw)
         data = json.loads(cleaned)
         dumped = json.dumps(data).lower()
-        self.assertNotIn("haiku", dumped)
+        self.assertNotIn("haiku-4", dumped)
         self.assertNotIn("grok", dumped)
+        agents = data.get("agents", {})
+        self.assertEqual(agents.get("general", {}).get("model"), "magpie/group/claude-worker")
+        self.assertEqual(agents.get("compaction", {}).get("model"), "magpie/group/claude-worker")
 
-    def test_repo_subagents_no_haiku_and_readonly_guidance(self):
-        for name in ("Explore.md", "researcher.md"):
-            p = ROOT / "ai/claude/agents" / name
-            text = p.read_text(encoding="utf-8")
-            self.assertNotIn("model: haiku", text.lower(), msg=name)
+    def test_repo_subagents_model_and_readonly_guidance(self):
+        explore = (ROOT / "ai/claude/agents/Explore.md").read_text(encoding="utf-8")
+        researcher = (ROOT / "ai/claude/agents/researcher.md").read_text(encoding="utf-8")
+        self.assertNotIn("haiku-4", explore.lower())
+        self.assertIn("model: sonnet", researcher.lower())
+        for name, text in (("Explore.md", explore), ("researcher.md", researcher)):
             self.assertTrue("不改" in text or "只读" in text, msg=f"{name} 缺少只读/不改代码声明")
 
     def test_gitleaks_toml_has_use_default_if_present(self):

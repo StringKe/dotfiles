@@ -22,9 +22,6 @@ ALLOWED_ROLE_GROUPS = {
     "group/claude-brain",
     "group/claude-deep",
     "group/claude-worker",
-    "group/gpt-brain",
-    "group/gpt-deep",
-    "group/gpt-worker",
 }
 EXPECTED_BASE_URL = "http://127.0.0.1:3425"
 
@@ -47,12 +44,12 @@ def check_static() -> tuple[bool, list[str], list[str]]:
         if not line or line.startswith("removed:") or line.startswith("NAME"):
             continue
         active_lines.append(line)
-        if "haiku" in line.lower():
-            errors.append(f"活跃路由组包含禁止的 haiku: {line}")
+        if re.search(r"haiku-4", line, re.I):
+            errors.append(f"活跃路由组包含已停用的旧代 haiku-4: {line}")
         if "grok" in line.lower():
             errors.append(f"活跃路由组包含禁止的 grok: {line}")
         for tok in line.split():
-            if tok.startswith("group/") and not tok.startswith("group/auto-"):
+            if tok.startswith("group/") and not tok.startswith("group/auto-") and not tok.startswith("group/relay-"):
                 role_groups.add(tok)
 
     unexpected = role_groups - ALLOWED_ROLE_GROUPS
@@ -106,7 +103,7 @@ def group_has_unguarded_relay(group_id: str) -> bool:
         return True
     has_pause = "pause" in out.lower()
     # 含非官方订阅/自建前缀（如含多段自定义 relay）且无 pause 时默认视为需保护
-    if not has_pause and re.search(r"\b(relay|wand|yylx|api-)\S*", out, re.I):
+    if not has_pause and re.search(r"\b(relay|wand|wind|corecode|pengdevs|yylx|api-)\S*", out, re.I):
         return True
     return False
 

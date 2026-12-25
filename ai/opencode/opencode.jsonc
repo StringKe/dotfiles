@@ -4,16 +4,16 @@
             "model": "magpie/group/claude-worker"
         },
         "explore": {
-            "model": "magpie/group/claude-worker"
+            "model": "magpie/auto/claude-haiku-5-5"
         },
         "general": {
             "model": "magpie/group/claude-worker"
         },
         "summary": {
-            "model": "magpie/group/claude-worker"
+            "model": "magpie/auto/claude-haiku-5-5"
         },
         "title": {
-            "model": "magpie/group/claude-worker"
+            "model": "magpie/auto/claude-haiku-5-5"
         }
     },
     "model": "magpie/group/claude-brain",
@@ -45,7 +45,8 @@
         "magpie": {
             "type": "remote",
             "url": "http://127.0.0.1:3425/mcp/magpie/hub/opencode",
-            "enabled": true
+            "enabled": true,
+            "timeout": 620000
         }
     }
 }
