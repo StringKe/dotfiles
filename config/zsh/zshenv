@@ -294,4 +294,10 @@ fi
 # MCP 等密钥。文件不进 git；放在 zshenv 让非交互进程启动的 agent 也能读到。
 [[ -f $HOME/.zsh_secrets ]] && source "$HOME/.zsh_secrets"
 
+# LayerFS 2.0（所有 agent 非交互 shell 也需要读到 PATH 与 LAYERFS_CALLER）
+if [[ -d "$HOME/Code/Tools/layerfs/target/release" ]]; then
+    export PATH="$HOME/Code/Tools/layerfs/target/release:$PATH"
+fi
+export LAYERFS_CALLER="${LAYERFS_CALLER:-user_$USER}"
+
 (( $+functions[_prof] )) && _prof "zshenv DONE"
