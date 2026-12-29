@@ -5,7 +5,7 @@
     "CLAUDE_CODE_DISABLE_ARTIFACT": "1",
     "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
   },
-  "autoCompactWindow": 500000,
+  "autoCompactWindow": 280000,
   "idleCompaction": false,
   "promptCacheTtl": "1h",
   "includeGitInstructions": false,
