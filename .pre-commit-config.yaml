@@ -25,3 +25,9 @@ repos:
         language: system
         pass_filenames: false
         files: ^(ai/|bin/setup-ai\.sh|tests/test_static_invariants\.py)
+      - id: test-linux-support
+        name: macOS / Ubuntu Linux 跨平台与 SSH 模板测试
+        entry: python3 -m unittest tests/test_linux_support.py
+        language: system
+        pass_filenames: false
+        files: ^(bin/|config/|tests/test_linux_support\.py)

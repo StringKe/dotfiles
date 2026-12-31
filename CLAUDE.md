@@ -13,7 +13,7 @@
 | `config/` | shell 与工具配置，每个工具一个目录 | `bin/deploy.sh` 复制到 home |
 | `ai/` | 共享指令、个人技能和插件、Claude Code 与 OpenCode 的原生配置 | Magpie Library 分发共享指令、技能与 MCP。`bin/setup-ai.sh` 部署仓库维护的原生配置 |
 
-`config/` 里的文件是模板，`zsh/zshenv` 和 `mise/mise_config.toml` 复制时替换占位符。用户 shell 读的是 home 里的部署产物，不读仓库。模板头注释里写的路径相对 `config/`。
+`config/` 里的文件是模板，`zsh/zshenv` 和 `mise/mise_config.toml` 复制时替换占位符。用户 shell 读的是 home 里的部署产物，不读仓库。模板头注释里写的路径相对 `config/`。`bin/setup.sh` 与 `bin/deploy.sh` 按 `uname -s` 分 macOS / Linux（测试可用 `DOTFILES_PLATFORM` 覆盖）：Linux 用 apt + 官方脚本装工具，跳过 apps / xcode / rex / fileassoc 与 Rex/infat 配置；没有 Magpie 时 `setup-ai.sh` 直接链接共享技能、子代理、hooks 并写入指令区块。
 
 三处例外直接指向仓库：
 
@@ -82,7 +82,8 @@ AI 运行时 stdin 不是终端：`setup.sh` 不进选择界面，要用 `--modu
 | `config/rex/workspace.defaults` | defaults 域 `com.superlogical.rex` 的 `Workspace.*` | 每次覆盖 | `bin/apply-rex-defaults.sh`，重启 Rex |
 | `config/` 下的 `starship/`、`btop/btop.conf`、`yazi/`、`atuin/`、`bat/`、`ripgrep/`、`git/ignore` | `~/.config/` 对应路径，starship 是 `~/.config/starship.toml` | 只在不存在时复制；不同时 sync 提示 `differs` | `bin/deploy.sh sync` |
 | `config/vscode/settings.json` | VS Code 用户 settings.json | init 时 jq 深合并（本机字段保留，同名键以仓库为准）；本机文件含注释时列出要手工同步的键 | `bin/setup.sh --storage-root <ROOT>` |
-| `config/git/config` | `~/.gitconfig` 的 `[include]` | 不复制；init / sync 把指向旧位置 `git/config` 的引用原位改过来 | 无 |
+| `config/git/config` | `~/.gitconfig` 的 `[include]` | 不复制；init / sync 把指向旧位置 `git/config` 的引用原位改过来；Linux 在 `~/.gitconfig` 覆盖 gpg program 与 gh helper | 无 |
+| `config/ssh/controlmaster.conf` | `~/.ssh/config.d/dotfiles-controlmaster.conf` + `~/.ssh/config` 顶部 Include | `bin/install-ssh-config.sh`（不自动跑，不改已有 Host 块） | 无 |
 | `brew/<模块>.Brewfile` | `brew bundle` 直接读 | 按选中的模块安装 | `bin/setup.sh`；新模块还要加进 `setup.sh` 的 `MODULES` |
 | `ai/AGENTS.md` | Magpie Library 所选客户端原生指令中的 `magpie:begin` 至 `magpie:end` 区块 | 活动指令组以文件路径引用，Magpie 自动同步或手动运行 `magpie library sync` | 新会话验收实际指令 |
 | `ai/skills/*` | Magpie Library 技能库（从 GitHub `StringKe/dotfiles` 安装并随 `skill auto-update` 自动更新，分发到全部已选客户端） | 在 Magpie Library → 技能从 GitHub 安装 `StringKe/dotfiles` | `magpie library skill update` |

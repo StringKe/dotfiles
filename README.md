@@ -1,6 +1,6 @@
 # dotfiles
 
-我的 macOS 开发环境。运行 `bin/setup.sh`，勾选需要的模块，它会装软件、部署 zsh 和各工具配置、配好 claude-code 与 opencode。重跑即更新。
+我的 macOS 与 Ubuntu LTS（24.04 及更新的 LTS）开发环境。运行 `bin/setup.sh`，勾选需要的模块，它会装软件、部署 zsh 和各工具配置、配好 claude-code 与 opencode。重跑即更新。Linux 上自动走 apt + 官方安装脚本，跳过 macOS 专属模块（apps / xcode / rex / fileassoc）。
 
 - 终端：[Rex](https://www.superlogical.com/rex/docs/installation)（需单独安装），字体 Maple Mono NF CN
 - Shell：zsh + zimfw + starship，语言运行时用 mise
@@ -20,6 +20,19 @@ bin/setup.sh
 ```
 
 首次运行会问「存储根」：存放 `Code/` 和 `Languages/`（各语言的缓存与全局工具）的目录，比如外置盘 `/Volumes/Storage` 或 home。跑完新开一个终端。
+
+### Ubuntu LTS
+
+需要 `curl`、`git`、`zsh` 的 Ubuntu 24.04 / 26.04（其余基础包由 `setup.sh` 用 apt 安装）：
+
+```bash
+sudo apt-get update && sudo apt-get install -y git curl zsh
+git clone https://github.com/StringKe/dotfiles.git ~/Code/SelfCode/dotfiles
+cd ~/Code/SelfCode/dotfiles
+bin/setup.sh --modules core,dev,ai,git,shell --storage-root /data
+```
+
+Linux 端安装 zsh、git、starship（`~/.local/bin`）、mise（`~/.local/bin`）、claude-code、opencode；`gh` / pre-commit / eza / zoxide / direnv 等按 apt 源可用情况安装。没有 Magpie 时，`setup-ai.sh` 直接把仓库共享技能链接到 `~/.claude/skills`、子代理链接到 `~/.claude/agents`、hooks 合并进 `~/.claude/settings.json`、共享指令写入 `~/.claude/CLAUDE.md`；`config/git/config` 里的 macOS 路径由 `~/.gitconfig` 的本机覆盖项替换。
 
 ## 模块
 
@@ -48,6 +61,16 @@ bin/setup.sh --list                    # 列出模块
 bin/setup.sh --modules core,dev,ai     # 直接执行，不进选择界面
 bin/setup.sh --dry-run                 # 只看会执行什么
 bin/setup.sh --storage-root <路径>      # 换存储根
+```
+
+## SSH 多路复用（云主机）
+
+`config/ssh/controlmaster.conf` 是 ControlMaster 多路复用模板（`rex` 重连与 `rexkit` 远端拉文件免握手延迟），`config/ssh/config.example` 是带 `devbox-nl` 主机块的示例。安装模板到 `~/.ssh/config.d/` 并在 `~/.ssh/config` 顶部加 `Include`（不改动已有 Host 块）：
+
+```bash
+bin/install-ssh-config.sh
+# 再按 config/ssh/config.example 在 ~/.ssh/config 里补上目标主机的 HostName / User / IdentityFile
+ssh -G devbox-nl | grep -E '^(controlmaster|controlpath|controlpersist) '
 ```
 
 ## 需要自己准备的
@@ -86,7 +109,7 @@ zsh 入口、`init.zsh`、Rex 与 btop 主题、infat 配置每次 `sync` 都覆
 ```
 bin/        安装向导、配置部署与检查、Claude Code 和 OpenCode 原生配置部署
 brew/       各模块的软件清单
-config/     shell 与工具配置，每个工具一个目录：zsh、mise、git、rex、starship、yazi、atuin、bat、btop、ripgrep、infat、vscode
+config/     shell 与工具配置，每个工具一个目录：zsh、mise、git、ssh、rex、starship、yazi、atuin、bat、btop、ripgrep、infat、vscode
 ai/         Magpie 指令与技能源、Claude Code 和 OpenCode 的原生配置
 CLAUDE.md   给 AI 的规则：部署流程、每个文件部署到哪、各项设计说明
 ```

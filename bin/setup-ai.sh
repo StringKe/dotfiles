@@ -19,6 +19,17 @@ log() { printf '  %s\n' "$*"; }
 
 linked=()
 
+# macOS 用 macos-trash；Linux 优先 gio trash，都没有时直接删除旧链接/旧文件
+remove_path() {
+    if command -v trash >/dev/null 2>&1; then
+        trash "$@"
+    elif command -v gio >/dev/null 2>&1; then
+        gio trash "$@"
+    else
+        rm -rf -- "$@"
+    fi
+}
+
 link() {
     local src=$1 dst=$2
     linked+=("$dst")
@@ -28,8 +39,8 @@ link() {
         return
     fi
     if [[ -e $dst || -L $dst ]]; then
-        trash "$dst"
-        log "trashed $dst"
+        remove_path "$dst"
+        log "removed $dst"
     fi
     ln -s "$src" "$dst"
     log "linked  $dst -> $src"
@@ -78,11 +89,81 @@ prune_links() {
             keep=false
             for l in "${linked[@]}"; do [[ $l == "$entry" ]] && { keep=true; break; }; done
             if ! $keep; then
-                trash "$entry"
+                remove_path "$entry"
                 log "pruned  $entry"
             fi
         done
     done
+}
+
+# 没有 Magpie（典型是云端 Linux）时直接把仓库共享技能、指令与 hooks 部署到 Claude Code。
+# 有 Magpie 时仍由 Magpie Library 统一分发，不在这里重复链接。
+write_managed_block() {
+    local src=$1 dst=$2 tmp
+    mkdir -p "$(dirname "$dst")"
+    tmp="$dst.tmp.$$"
+    {
+        if [[ -f $dst ]]; then
+            awk '
+                /^<!-- magpie:begin([[:space:]]|-->|$)/ { skip = 1; next }
+                skip && /^<!-- magpie:end[[:space:]]*-->$/ { skip = 0; next }
+                skip { next }
+                { print }
+            ' "$dst"
+        fi
+        printf '<!-- magpie:begin -->\n'
+        cat "$src"
+        [[ -n $(tail -c 1 "$src" 2>/dev/null) ]] && printf '\n'
+        printf '<!-- magpie:end -->\n'
+    } > "$tmp"
+    mv "$tmp" "$dst"
+    log "wrote   ${dst}（共享指令区块）"
+}
+
+merge_claude_hooks() {
+    local dst="$HOME/.claude/settings.json" src="$AI/claude/hooks/hooks.json" tmp
+    [[ -f $src ]] || return 0
+    mkdir -p "$(dirname "$dst")"
+    local current="$dst"
+    [[ -f $current ]] || current=/dev/null
+    tmp="$dst.tmp.$$"
+    if ! jq -n --slurpfile cur "$current" --slurpfile tpl "$src" --arg root "$AI/claude" '
+        ($cur[0] // {}) as $c |
+        ($tpl[0].hooks // {}) as $th |
+        ($th | map_values(map(.hooks |= map(.command |= gsub("\\$\\{CLAUDE_PLUGIN_ROOT\\}"; $root))))) as $new |
+        ($c.hooks // {}) as $lh |
+        $c | .hooks = (
+            reduce ($new | keys[]) as $k ($lh;
+                .[$k] = (
+                    ((.[$k] // []) as $old |
+                     ($new[$k] | map(.hooks[]?.command) | flatten) as $newcmds |
+                     ($old | map(select(. as $e |
+                        ((($e.hooks // []) | map(.command)) as $cmds |
+                         any($cmds[]; . as $x | ($newcmds | index($x)) != null)) | not))) + $new[$k])
+                )
+            )
+        )
+    ' > "$tmp"; then
+        rm -f "$tmp"
+        log "error   $dst hooks 合并失败"
+        return 1
+    fi
+    mv "$tmp" "$dst"
+    log "merged  ${dst}（共享 hooks）"
+}
+
+link_shared_ai() {
+    local skill agent
+    for skill in "$AI"/skills/*/; do
+        [[ -f $skill/SKILL.md ]] || continue
+        link "${skill%/}" "$HOME/.claude/skills/$(basename "$skill")"
+    done
+    for agent in "$AI"/claude/agents/*.md; do
+        [[ -f $agent ]] || continue
+        link "$agent" "$HOME/.claude/agents/$(basename "$agent")"
+    done
+    write_managed_block "$AI/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+    merge_claude_hooks
 }
 
 main() {
@@ -97,6 +178,13 @@ main() {
     # opencode 配置
     link "$AI/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc"
     link "$AI/opencode/tui.json" "$HOME/.config/opencode/tui.json"
+
+    # 没有 Magpie 的环境直接部署共享技能、指令和 hooks
+    if command -v magpie >/dev/null 2>&1; then
+        :
+    else
+        link_shared_ai
+    fi
 
     prune_links
 
@@ -118,10 +206,14 @@ main() {
 
     log ""
     log "MCP 的 key / token 按 config/zsh/zsh_secrets.template 在 ~/.zsh_secrets 填写"
-    log "个人技能与 Claude 插件由 Magpie Library 接管："
-    log "  magpie library plugin import StringKe/dotfiles dotfiles-skills"
-    log "  magpie library plugin import StringKe/dotfiles dotfiles-claude agents=claude"
-    log "  后续更新：magpie library plugin update dotfiles-skills && magpie library plugin update dotfiles-claude"
+    if command -v magpie >/dev/null 2>&1; then
+        log "个人技能与 Claude 插件由 Magpie Library 接管："
+        log "  magpie library plugin import StringKe/dotfiles dotfiles-skills"
+        log "  magpie library plugin import StringKe/dotfiles dotfiles-claude agents=claude"
+        log "  后续更新：magpie library plugin update dotfiles-skills && magpie library plugin update dotfiles-claude"
+    else
+        log "未检测到 magpie：已直接链接共享技能、子代理与 hooks，共享指令写入 ~/.claude/CLAUDE.md"
+    fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

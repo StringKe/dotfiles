@@ -146,9 +146,16 @@ if command -v eza &>/dev/null && [[ -z $CLAUDECODE ]]; then
     alias lt='eza --tree --hyperlink --icons --group-directories-first'
 fi
 
-# fd - 文件搜索
+# bat - 语法高亮（Ubuntu 的 apt 包二进制叫 batcat）
+if ! command -v bat &>/dev/null && command -v batcat &>/dev/null; then
+    alias bat='batcat'
+fi
+
+# fd - 文件搜索（Ubuntu 的 apt 包名是 fd-find，二进制叫 fdfind）
 if command -v fd &>/dev/null; then
     alias fd='fd --hyperlink=auto'
+elif command -v fdfind &>/dev/null; then
+    alias fd='fdfind --hyperlink=auto'
 fi
 
 alias hh='atuin search -i'
@@ -206,7 +213,7 @@ fi
 # y - yazi 文件管理器（退出时切换到当前目录）
 # ============================================================
 function y() {
-    local tmp="$(mktemp -t "yazi-cwd.XXXXXX")" cwd
+    local tmp="$(mktemp "${TMPDIR:-/tmp}/yazi-cwd.XXXXXX")" cwd
     yazi "$@" --cwd-file="$tmp"
     if cwd="$(command cat -- "$tmp")" && [[ -n "$cwd" ]] && [[ "$cwd" != "$PWD" ]]; then
         builtin cd -- "$cwd"

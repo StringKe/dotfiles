@@ -13,6 +13,8 @@ set -euo pipefail
 
 DOTFILES_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_ROOT="$DOTFILES_ROOT/config"
+# 测试可用 DOTFILES_PLATFORM 覆盖平台探测
+PLATFORM="${DOTFILES_PLATFORM:-$(uname -s)}"
 
 log() { printf '  %s\n' "$*"; }
 err() { printf 'ERROR: %s\n' "$*" >&2; }
@@ -91,9 +93,13 @@ deploy_zsh() {
 
 deploy_tool_configs() {
     # 每次覆盖：主题文件与 infat（之后跑 bin/apply-file-associations.sh）
-    deploy_copy "rex/themes/GitHub Light Colorblind" "$HOME/.config/rex/themes/GitHub Light Colorblind"
     deploy_copy btop/themes/github_light_colorblind.theme "$HOME/.config/btop/themes/github_light_colorblind.theme"
-    deploy_copy infat/config.toml "$HOME/.config/infat/config.toml"
+    if [[ $PLATFORM == Darwin ]]; then
+        deploy_copy "rex/themes/GitHub Light Colorblind" "$HOME/.config/rex/themes/GitHub Light Colorblind"
+        deploy_copy infat/config.toml "$HOME/.config/infat/config.toml"
+    else
+        log "skip    Rex 主题与 infat（macOS 专属）"
+    fi
 
     # 仅当不存在时部署，避免覆盖本机自定义
     deploy_if_absent starship/starship.toml "$HOME/.config/starship.toml"
@@ -108,10 +114,19 @@ deploy_tool_configs() {
 
 deploy_vscode_settings() {
     local src="$CONFIG_ROOT/vscode/settings.json"
-    local dst="$HOME/Library/Application Support/Code/User/settings.json"
-    if [[ ! -d "/Applications/Visual Studio Code.app" ]]; then
-        log "skip    VS Code 设置（未安装 VS Code）"
-        return
+    local dst
+    if [[ $PLATFORM == Darwin ]]; then
+        dst="$HOME/Library/Application Support/Code/User/settings.json"
+        if [[ ! -d "/Applications/Visual Studio Code.app" ]]; then
+            log "skip    VS Code 设置（未安装 VS Code）"
+            return
+        fi
+    else
+        dst="${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json"
+        if ! command -v code >/dev/null 2>&1 && [[ ! -d ${XDG_CONFIG_HOME:-$HOME/.config}/Code ]]; then
+            log "skip    VS Code 设置（未安装 VS Code）"
+            return
+        fi
     fi
     mkdir -p "$(dirname "$dst")"
     if [[ ! -f $dst ]]; then
@@ -162,6 +177,20 @@ EOF
     fi
 }
 
+# Linux 上仓库 config/git/config 里的 macOS 绝对路径（1Password 签名程序、Homebrew gh）不可用，
+# 在本机 ~/.gitconfig 写覆盖项，[include] 的通用规则保持不变。
+apply_linux_git_overrides() {
+    [[ $PLATFORM == Linux ]] || return 0
+    git config --global gpg.ssh.program ssh-keygen
+    local host
+    for host in github.com gist.github.com; do
+        git config --global --unset-all "credential.https://$host.helper" 2>/dev/null || true
+        git config --global --add "credential.https://$host.helper" ""
+        git config --global --add "credential.https://$host.helper" "!gh auth git-credential"
+    done
+    log "linux   ~/.gitconfig 覆盖 gpg.ssh.program=ssh-keygen 与 gh credential helper"
+}
+
 cmd_init() {
     local storage_root="${1:-}"
     [[ -z $storage_root ]] && { err "缺少 STORAGE_ROOT"; usage; exit 1; }
@@ -178,6 +207,7 @@ cmd_init() {
     deploy_vscode_settings
     relocate_gitconfig_include
     setup_gitconfig
+    apply_linux_git_overrides
 
     if [[ ! -f $HOME/.zsh_secrets ]]; then
         cp "$CONFIG_ROOT/zsh/zsh_secrets.template" "$HOME/.zsh_secrets"
@@ -230,6 +260,7 @@ cmd_sync() {
     deploy_zsh "$storage_root"
     deploy_tool_configs
     relocate_gitconfig_include
+    apply_linux_git_overrides
     log "重开终端或 exec zsh 生效"
 }
 
@@ -296,6 +327,25 @@ check_magpie_library() {
     return "$failed"
 }
 
+check_ai_fallback() {
+    local failed=0 source="$DOTFILES_ROOT/ai/AGENTS.md" skill dir
+    if [[ -f $HOME/.claude/CLAUDE.md ]] && magpie_block_matches "$source" "$HOME/.claude/CLAUDE.md"; then
+        log "OK     ~/.claude/CLAUDE.md 中的共享指令与源一致（无 Magpie 直接部署）"
+    else
+        log "FAIL   ~/.claude/CLAUDE.md 缺少与 ai/AGENTS.md 一致的共享指令区块（跑 bin/setup-ai.sh）"
+        failed=1
+    fi
+    for skill in "$DOTFILES_ROOT"/ai/skills/*/; do
+        [[ -f $skill/SKILL.md ]] || continue
+        dir="$HOME/.claude/skills/$(basename "$skill")"
+        [[ -L $dir && $(readlink "$dir") == "$DOTFILES_ROOT/ai/skills/$(basename "$skill")" ]] || {
+            log "FAIL   $dir 未链接到仓库共享技能（跑 bin/setup-ai.sh）"
+            failed=1
+        }
+    done
+    return "$failed"
+}
+
 cmd_check() {
     local errors=0
     check_file() {
@@ -314,8 +364,10 @@ cmd_check() {
     check_file "$HOME/.zsh/init.zsh"          "交互式配置"
     check_file "$HOME/.config/mise/config.toml" "mise 全局配置"
     check_file "$HOME/.gitconfig"             "git 主配置"
-    check_file "$HOME/.config/rex/themes/GitHub Light Colorblind" "Rex 主题"
-    check_file "$HOME/.config/infat/config.toml" "文件关联"
+    if [[ $PLATFORM == Darwin ]]; then
+        check_file "$HOME/.config/rex/themes/GitHub Light Colorblind" "Rex 主题"
+        check_file "$HOME/.config/infat/config.toml" "文件关联"
+    fi
     check_file "$HOME/.zsh_secrets"           "密钥"
 
     if grep -qE '__STORAGE_ROOT__|__DOTFILES_ROOT__' "$HOME/.zshenv" 2>/dev/null; then
@@ -326,7 +378,12 @@ cmd_check() {
         log "FAIL   ~/.config/mise/config.toml 含未替换的占位符"
         errors=$((errors + 1))
     fi
-    if [[ -f $HOME/.zsh_secrets && $(stat -f %Lp "$HOME/.zsh_secrets") != 600 ]]; then
+    local secret_mode=""
+    if [[ -f $HOME/.zsh_secrets ]]; then
+        # GNU stat 与 BSD stat 参数不同，两种都试
+        secret_mode=$(stat -c %a "$HOME/.zsh_secrets" 2>/dev/null || stat -f %Lp "$HOME/.zsh_secrets" 2>/dev/null || true)
+    fi
+    if [[ -f $HOME/.zsh_secrets && $secret_mode != 600 ]]; then
         log "FAIL   ~/.zsh_secrets 权限不是 600"
         errors=$((errors + 1))
     fi
@@ -337,12 +394,20 @@ cmd_check() {
     # AI 配置（bin/setup-ai.sh 负责部署）；bin/setup.sh 记录的模块里没有 ai 时跳过
     local modules="$HOME/.config/dotfiles/modules"
     if [[ ! -f $modules ]] || grep -qx ai "$modules"; then
-        if ! check_magpie_library; then errors=$((errors + 1)); fi
-        if [[ -f $HOME/.claude.json ]] && jq -e '.mcpServers | has("magpie")' "$HOME/.claude.json" >/dev/null; then
-            log "OK     ~/.claude.json 有 magpie 的 MCP 入口"
+        if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/magpie/library.json ]] || command -v magpie >/dev/null 2>&1; then
+            if ! check_magpie_library; then errors=$((errors + 1)); fi
         else
-            log "FAIL   ~/.claude.json 没有 magpie 的 MCP 入口（跑 magpie library sync）"
-            errors=$((errors + 1))
+            if ! check_ai_fallback; then errors=$((errors + 1)); fi
+        fi
+        if command -v magpie >/dev/null 2>&1; then
+            if [[ -f $HOME/.claude.json ]] && jq -e '.mcpServers | has("magpie")' "$HOME/.claude.json" >/dev/null; then
+                log "OK     ~/.claude.json 有 magpie 的 MCP 入口"
+            else
+                log "FAIL   ~/.claude.json 没有 magpie 的 MCP 入口（跑 magpie library sync）"
+                errors=$((errors + 1))
+            fi
+        else
+            log "skip   Magpie 未安装，跳过 MCP 入口检查"
         fi
         if [[ -f $DOTFILES_ROOT/tests/check_ai_docs.py ]]; then
             if python3 "$DOTFILES_ROOT/tests/check_ai_docs.py" >/dev/null; then

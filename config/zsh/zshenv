@@ -9,6 +9,11 @@
 # ============================================================
 
 # ============================================================
+# 平台检测（deploy.sh 渲染时只替换占位符，macOS 与 Linux 共用同一模板）
+# ============================================================
+_dotfiles_os="$(uname -s 2>/dev/null || printf unknown)"
+
+# ============================================================
 # 仓库路径（config/zsh/profiler.zsh 从仓库直接 source）
 # ============================================================
 export DOTFILES_ROOT="__DOTFILES_ROOT__"
@@ -55,10 +60,23 @@ export STARSHIP_CACHE="$CODE_LANGUAGES_HOME/cli/starship"
 # ============================================================
 # Locale
 # ============================================================
-export LANG="zh_CN.UTF-8"
-export LC_ALL="zh_CN.UTF-8"
-export LC_MESSAGES="en_US.UTF-8"
-export LC_CTYPE="zh_CN.UTF-8"
+if [[ $_dotfiles_os == Darwin ]]; then
+    export LANG="zh_CN.UTF-8"
+    export LC_ALL="zh_CN.UTF-8"
+    export LC_MESSAGES="en_US.UTF-8"
+    export LC_CTYPE="zh_CN.UTF-8"
+else
+    # Linux 精简镜像往往没生成 zh_CN.UTF-8，避免每条命令报 locale 警告
+    if locale -a 2>/dev/null | grep -qi '^zh_CN\.utf-\?8$'; then
+        export LANG="zh_CN.UTF-8"
+        export LC_ALL="zh_CN.UTF-8"
+        export LC_MESSAGES="en_US.UTF-8"
+        export LC_CTYPE="zh_CN.UTF-8"
+    else
+        export LANG="C.UTF-8"
+        export LC_ALL="C.UTF-8"
+    fi
+fi
 
 # ============================================================
 # ripgrep 配置（OSC 8 超链接等）
@@ -130,8 +148,10 @@ export HF_HUB_CACHE="$CODE_LANGUAGES_HOME/python/huggingface/hub"
 # ============================================================
 export COMPOSER_HOME="$CODE_LANGUAGES_HOME/php/composer"
 # vendor/bin 在 _dotfiles_setup_path 里放在 Homebrew bin 之后：valet trust 的 sudoers 只放行 $HOMEBREW_PREFIX/bin/valet。
-# php-fpm / pcntl_fork 在 macOS 10.13+ 会撞 ObjC +[Class initialize] fork-safety，子进程 SIGABRT。
-export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+if [[ $_dotfiles_os == Darwin ]]; then
+    # php-fpm / pcntl_fork 在 macOS 10.13+ 会撞 ObjC +[Class initialize] fork-safety，子进程 SIGABRT。
+    export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+fi
 
 # ============================================================
 # Homebrew
@@ -139,16 +159,20 @@ export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 # _dotfiles_setup_path，抵消 path_helper / brew 把 /usr/bin 抬到最前。
 # 安装器 caveats 禁止留在 ~/.zshrc；按是否该盖住系统命令分层加入。
 # ============================================================
-if [[ -z ${HOMEBREW_PREFIX:-} ]]; then
-    if [[ -x /opt/homebrew/bin/brew ]]; then
-        HOMEBREW_PREFIX=/opt/homebrew
-    elif [[ -x /usr/local/bin/brew ]]; then
-        HOMEBREW_PREFIX=/usr/local
-    else
-        HOMEBREW_PREFIX=/opt/homebrew
+if [[ $_dotfiles_os == Darwin ]]; then
+    if [[ -z ${HOMEBREW_PREFIX:-} ]]; then
+        if [[ -x /opt/homebrew/bin/brew ]]; then
+            HOMEBREW_PREFIX=/opt/homebrew
+        elif [[ -x /usr/local/bin/brew ]]; then
+            HOMEBREW_PREFIX=/usr/local
+        else
+            HOMEBREW_PREFIX=/opt/homebrew
+        fi
     fi
+elif [[ -z ${HOMEBREW_PREFIX:-} && -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+    HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
 fi
-export HOMEBREW_PREFIX
+[[ -n ${HOMEBREW_PREFIX:-} ]] && export HOMEBREW_PREFIX
 
 # keg-only CLI 目录在 _dotfiles_setup_path 里收集，便于登录壳在 path_helper 之后重建。
 
@@ -157,6 +181,7 @@ export HOMEBREW_PREFIX
 # 只收录 keg-only 库。已 link 进 prefix 的（zstd / libzip）不必再写。
 # llvm 不进默认 flags，避免盖住 Apple clang 的 headers。需要时在项目里单独加。
 # ============================================================
+if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
 KEG_ONLY_LIBS=(
     openssl@3
     readline
@@ -192,12 +217,19 @@ export CPPFLAGS="${_cppflags# }"
 export PKG_CONFIG_PATH="${_pkg_config_path#:}"
 unset _ldflags _cppflags _pkg_config_path lib
 unset KEG_ONLY_LIBS
+else
+    export LDFLAGS=""
+    export CPPFLAGS=""
+    export PKG_CONFIG_PATH=""
+fi
 
 # ============================================================
 # 语言编译选项 (mise 编译 Ruby/Python 时使用)
 # ============================================================
-export RUBY_CONFIGURE_OPTS="--with-openssl-dir=$HOMEBREW_PREFIX/opt/openssl@3 --with-readline-dir=$HOMEBREW_PREFIX/opt/readline"
-export PYTHON_CONFIGURE_OPTS="--with-openssl=$HOMEBREW_PREFIX/opt/openssl@3"
+if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
+    export RUBY_CONFIGURE_OPTS="--with-openssl-dir=$HOMEBREW_PREFIX/opt/openssl@3 --with-readline-dir=$HOMEBREW_PREFIX/opt/readline"
+    export PYTHON_CONFIGURE_OPTS="--with-openssl=$HOMEBREW_PREFIX/opt/openssl@3"
+fi
 
 # ============================================================
 # PATH
@@ -226,10 +258,12 @@ _dotfiles_setup_path() {
     done
 
     # 必须盖住系统/普通公式：ffmpeg-full、macos-trash、mysql-client、较新的 curl/sqlite
-    for _keg in ffmpeg-full mysql-client macos-trash libpq curl sqlite icu4c; do
-        [[ -d $HOMEBREW_PREFIX/opt/$_keg/bin ]] && _keg_front+=("$HOMEBREW_PREFIX/opt/$_keg/bin")
-        [[ -d $HOMEBREW_PREFIX/opt/$_keg/sbin ]] && _keg_front+=("$HOMEBREW_PREFIX/opt/$_keg/sbin")
-    done
+    if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
+        for _keg in ffmpeg-full mysql-client macos-trash libpq curl sqlite icu4c; do
+            [[ -d $HOMEBREW_PREFIX/opt/$_keg/bin ]] && _keg_front+=("$HOMEBREW_PREFIX/opt/$_keg/bin")
+            [[ -d $HOMEBREW_PREFIX/opt/$_keg/sbin ]] && _keg_front+=("$HOMEBREW_PREFIX/opt/$_keg/sbin")
+        done
+    fi
 
     # 不把 coreutils gnubin 放在 /usr/bin 之前：GNU stat/date/mktemp 会让
     # opencode 的 install.sh（按 BSD 语义写的）升级失败。不冲突的短名
@@ -243,10 +277,16 @@ _dotfiles_setup_path() {
     # 系统命令之后：llvm-config/clang-format、bsdtar 旁路、ncursesw6-config。
     # clang 仍是 /usr/bin/clang；tar/clear 仍是系统的。
     # 不把 openjdk / python@*/libexec 放进 PATH：JAVA_HOME 与 python 走 mise/uv。
-    for _keg in llvm ncurses libarchive; do
-        [[ -d $HOMEBREW_PREFIX/opt/$_keg/bin ]] && _keg_behind+=("$HOMEBREW_PREFIX/opt/$_keg/bin")
-        [[ -d $HOMEBREW_PREFIX/opt/$_keg/sbin ]] && _keg_behind+=("$HOMEBREW_PREFIX/opt/$_keg/sbin")
-    done
+    if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
+        for _keg in llvm ncurses libarchive; do
+            [[ -d $HOMEBREW_PREFIX/opt/$_keg/bin ]] && _keg_behind+=("$HOMEBREW_PREFIX/opt/$_keg/bin")
+            [[ -d $HOMEBREW_PREFIX/opt/$_keg/sbin ]] && _keg_behind+=("$HOMEBREW_PREFIX/opt/$_keg/sbin")
+        done
+    fi
+    local -a _brew_bins
+    if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
+        _brew_bins=("$HOMEBREW_PREFIX/bin" "$HOMEBREW_PREFIX/sbin")
+    fi
 
     path=(
         "${_user_cli[@]}"
@@ -260,8 +300,7 @@ _dotfiles_setup_path() {
         "$PIPX_BIN_DIR"
         "$UV_TOOL_BIN_DIR"
         "${_keg_front[@]}"
-        "$HOMEBREW_PREFIX/bin"
-        "$HOMEBREW_PREFIX/sbin"
+        "${_brew_bins[@]}"
         "$COMPOSER_HOME/vendor/bin"
         /usr/local/bin
         /usr/bin
@@ -284,9 +323,10 @@ _dotfiles_setup_path
 # prepend 版本无关的稳定 symlink 目录修复（目录不存在则跳过）。
 # ============================================================
 typeset -U fpath
-if [[ -d $HOMEBREW_PREFIX/share/zsh/functions ]]; then
+if [[ -n ${HOMEBREW_PREFIX:-} && -d $HOMEBREW_PREFIX/share/zsh/functions ]]; then
     fpath=($HOMEBREW_PREFIX/share/zsh/functions $fpath)
 fi
+unset _dotfiles_os
 
 # grok-build（不由仓库安装）：关闭 telemetry / codebase upload，优先级高于其 config
 [[ -f $HOME/.grok/privacy.env ]] && source "$HOME/.grok/privacy.env"

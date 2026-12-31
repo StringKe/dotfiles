@@ -1,0 +1,13 @@
+# 本机 ~/.ssh/config 的 devbox 示例（按实际 Tailscale IP / MagicDNS、用户名与密钥修改）
+#
+# 安装方式：运行 bin/install-ssh-config.sh
+# 它把 config/ssh/controlmaster.conf 装到 ~/.ssh/config.d/dotfiles-controlmaster.conf，
+# 并在 ~/.ssh/config 顶部加一行 Include ~/.ssh/config.d/*.conf；
+# 下面的 Host 块由你自己保留，不要整段复制覆盖已有配置。
+
+Include ~/.ssh/config.d/*.conf
+
+Host devbox-nl
+  HostName <TAILSCALE_IP_OR_MAGICDNS>
+  User xiaobai
+  IdentityFile ~/.ssh/id_ed25519

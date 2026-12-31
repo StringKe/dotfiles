@@ -17,6 +17,8 @@ trap 'printf "ERROR: 第 %s 行的步骤失败，修复后重跑 bin/setup.sh（
 
 DOTFILES_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_FILE="$HOME/.config/dotfiles/modules"
+# 测试可用 DOTFILES_PLATFORM 覆盖平台探测（Linux / Darwin）
+PLATFORM="${DOTFILES_PLATFORM:-$(uname -s)}"
 
 # key|说明|默认选中
 MODULES=(
@@ -81,13 +83,25 @@ list_modules() {
     for m in "${MODULES[@]}"; do printf '  %-10s %s\n' "$(mod_key "$m")" "$(mod_desc "$m")"; done
 }
 
+is_macos_only() {
+    case "$1" in
+        apps|xcode|rex|fileassoc) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 default_selection() {
     if [[ -f $STATE_FILE ]]; then
         paste -sd, - < "$STATE_FILE"
         return
     fi
-    local m out=""
-    for m in "${MODULES[@]}"; do [[ $(mod_def "$m") == 1 ]] && out+="${out:+,}$(mod_key "$m")"; done
+    local m key out=""
+    for m in "${MODULES[@]}"; do
+        key=$(mod_key "$m")
+        if [[ $(mod_def "$m") == 1 ]] && { [[ $PLATFORM != Linux ]] || ! is_macos_only "$key"; }; then
+            out+="${out:+,}$key"
+        fi
+    done
     printf '%s' "$out"
 }
 
@@ -150,13 +164,18 @@ while (( $# )); do
     shift
 done
 
-if ! command -v brew >/dev/null 2>&1; then
-    if [[ -x /opt/homebrew/bin/brew ]]; then
-        eval "$(/opt/homebrew/bin/brew shellenv)"
-    else
-        err "未安装 Homebrew，先按 README「快速开始」安装"
-        exit 1
+if [[ $PLATFORM == Darwin ]]; then
+    if ! command -v brew >/dev/null 2>&1; then
+        if [[ -x /opt/homebrew/bin/brew ]]; then
+            eval "$(/opt/homebrew/bin/brew shellenv)"
+        else
+            err "未安装 Homebrew，先按 README「快速开始」安装"
+            exit 1
+        fi
     fi
+elif [[ $PLATFORM != Linux ]]; then
+    err "不支持的平台: ${PLATFORM}（支持 macOS 与 Ubuntu/Debian Linux）"
+    exit 1
 fi
 
 if [[ -z $SELECTED ]]; then
@@ -179,7 +198,105 @@ fi
 step "模块：${SELECTED//,/ }"
 $DRY_RUN || { mkdir -p "$(dirname "$STATE_FILE")"; printf '%s\n' ${SELECTED//,/ } > "$STATE_FILE"; }
 
+# ---------- Linux 安装（apt + 官方安装脚本） ----------
+
+install_linux_apt() {
+    local pkg
+    for pkg in "$@"; do
+        if ! apt-cache show "$pkg" >/dev/null 2>&1; then
+            log "skip    ${pkg}（当前 apt 源无此包）"
+            continue
+        fi
+        if apt_get_install "$pkg"; then
+            log "ok      apt $pkg"
+        else
+            log "skip    ${pkg}（apt 安装失败）"
+        fi
+    done
+}
+
+apt_get_install() {
+    if [[ $(id -u) -eq 0 ]]; then
+        run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+    else
+        run sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+    fi
+}
+
+install_linux_tool() {
+    local tool=$1
+    shift
+    if command -v "$tool" >/dev/null 2>&1; then
+        log "ok      $tool 已安装"
+        return 0
+    fi
+    if $DRY_RUN; then
+        log "[dry-run] 安装 $tool"
+        return 0
+    fi
+    "$@"
+}
+
+install_starship_linux() {
+    curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b "$HOME/.local/bin" >/dev/null
+}
+
+install_mise_linux() {
+    curl -fsSL https://mise.run | sh >/dev/null
+}
+
+install_linux_core() {
+    if ! command -v apt-get >/dev/null 2>&1; then
+        if $DRY_RUN; then
+            log "[dry-run] 当前环境没有 apt-get，跳过 Linux 包列表"
+            return 0
+        fi
+        err "Linux 端目前支持 Ubuntu/Debian（需要 apt-get）"
+        exit 1
+    fi
+    step "core：Linux 系统包（apt）"
+    if [[ $(id -u) -eq 0 ]]; then
+        run env DEBIAN_FRONTEND=noninteractive apt-get update -y
+    else
+        run sudo env DEBIAN_FRONTEND=noninteractive apt-get update -y
+    fi
+    install_linux_apt \
+        zsh git curl ca-certificates gnupg lsb-release jq \
+        ripgrep fd-find fzf tmux btop htop bat tree unzip zip build-essential \
+        python3 python3-pip direnv eza zoxide gh pre-commit poppler-utils tesseract-ocr
+
+    step "core：starship 与 mise"
+    install_linux_tool starship install_starship_linux
+    install_linux_tool mise install_mise_linux
+
+    # Ubuntu 的 fd-find / bat 二进制叫 fdfind / batcat，补短名供配置与习惯命令使用
+    if ! $DRY_RUN; then
+        mkdir -p "$HOME/.local/bin"
+        if command -v fdfind >/dev/null 2>&1 && ! command -v fd >/dev/null 2>&1; then
+            ln -sf "$(command -v fdfind)" "$HOME/.local/bin/fd"
+        fi
+        if command -v batcat >/dev/null 2>&1 && ! command -v bat >/dev/null 2>&1; then
+            ln -sf "$(command -v batcat)" "$HOME/.local/bin/bat"
+        fi
+    fi
+}
+
+install_linux_module() {
+    case "$1" in
+        dev)   install_linux_apt golangci-lint yamllint cloc age sops duckdb ;;
+        cloud) install_linux_apt awscli helm ;;
+        media) install_linux_apt ffmpeg imagemagick ;;
+        php)   install_linux_apt php-cli composer ;;
+        jvm)   install_linux_apt gradle ;;
+        *)     log "skip    $1 模块无 Linux 安装项" ;;
+    esac
+}
+
 # ---------- core ----------
+
+if [[ $PLATFORM == Linux ]]; then
+    install_linux_core
+fi
 
 step "core：部署 zsh 与工具配置"
 if [[ -n $STORAGE_ROOT ]]; then
@@ -188,14 +305,30 @@ else
     run "$DOTFILES_ROOT/bin/deploy.sh" sync
 fi
 
-# ---------- Homebrew 模块 ----------
+# ---------- 软件包模块 ----------
 
-for k in ${SELECTED//,/ }; do
-    f="$DOTFILES_ROOT/brew/$k.Brewfile"
-    [[ -f $f ]] || continue
-    step "${k}：brew bundle"
-    run brew bundle install --file="$f"
-done
+if [[ $PLATFORM == Darwin ]]; then
+    for k in ${SELECTED//,/ }; do
+        f="$DOTFILES_ROOT/brew/$k.Brewfile"
+        [[ -f $f ]] || continue
+        step "${k}：brew bundle"
+        run brew bundle install --file="$f"
+    done
+else
+    for k in ${SELECTED//,/ }; do
+        case "$k" in
+            core|ai|git|shell) ;;
+            *)
+                if is_macos_only "$k" || [[ $k == xcode ]]; then
+                    step "${k}：跳过（macOS 专属）"
+                else
+                    step "${k}：Linux 软件包"
+                    install_linux_module "$k"
+                fi
+                ;;
+        esac
+    done
+fi
 
 step "core：zim 模块与 mise 运行时"
 run_zsh 'zsh -i -c "zimfw install -q" && mise install'
@@ -222,25 +355,41 @@ if is_selected ai; then
 fi
 
 if is_selected rex; then
-    step "rex：外观设置（重启 Rex App 生效）"
-    run "$DOTFILES_ROOT/bin/apply-rex-defaults.sh"
+    if [[ $PLATFORM == Darwin ]]; then
+        step "rex：外观设置（重启 Rex App 生效）"
+        run "$DOTFILES_ROOT/bin/apply-rex-defaults.sh"
+    else
+        step "rex：跳过（macOS 专属）"
+    fi
 fi
 
 if is_selected fileassoc; then
-    step "fileassoc：文件关联"
-    run "$DOTFILES_ROOT/bin/apply-file-associations.sh"
+    if [[ $PLATFORM == Darwin ]]; then
+        step "fileassoc：文件关联"
+        run "$DOTFILES_ROOT/bin/apply-file-associations.sh"
+    else
+        step "fileassoc：跳过（macOS 专属）"
+    fi
 fi
 
 if is_selected shell; then
     step "shell：默认 shell"
-    zsh_bin="$(brew --prefix)/bin/zsh"
-    if [[ $SHELL == "$zsh_bin" ]]; then
-        log "ok      默认 shell 已是 $zsh_bin"
-    elif [[ -t 0 ]] || $DRY_RUN; then
-        grep -qxF "$zsh_bin" /etc/shells || run sudo sh -c "echo '$zsh_bin' >> /etc/shells"
-        run chsh -s "$zsh_bin"
+    if [[ $PLATFORM == Darwin ]]; then
+        zsh_bin="$(brew --prefix)/bin/zsh"
     else
-        log "skip    非交互运行，手动执行：chsh -s $zsh_bin"
+        zsh_bin="$(command -v zsh || true)"
+    fi
+    if [[ -z $zsh_bin ]]; then
+        log "skip    未找到 zsh"
+    else
+        if [[ $SHELL == "$zsh_bin" ]]; then
+            log "ok      默认 shell 已是 $zsh_bin"
+        elif [[ -t 0 ]] || $DRY_RUN; then
+            grep -qxF "$zsh_bin" /etc/shells || run sudo sh -c "echo '$zsh_bin' >> /etc/shells"
+            run chsh -s "$zsh_bin"
+        else
+            log "skip    非交互运行，手动执行：chsh -s $zsh_bin"
+        fi
     fi
 fi
 

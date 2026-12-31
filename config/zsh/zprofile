@@ -15,9 +15,18 @@
 # brew shellenv 会再把 $HOMEBREW_PREFIX/bin 插到最前。
 # 两者都会压过 keg-only，所以取完 HOMEBREW_* 后重建 PATH。
 # ============================================================
-if [[ -x ${HOMEBREW_PREFIX:-/opt/homebrew}/bin/brew ]]; then
-    eval "$(${HOMEBREW_PREFIX:-/opt/homebrew}/bin/brew shellenv)"
+_brew=""
+if [[ -n ${HOMEBREW_PREFIX:-} && -x $HOMEBREW_PREFIX/bin/brew ]]; then
+    _brew="$HOMEBREW_PREFIX/bin/brew"
+elif [[ -x /opt/homebrew/bin/brew ]]; then
+    _brew=/opt/homebrew/bin/brew
+elif [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+    _brew=/home/linuxbrew/.linuxbrew/bin/brew
 fi
+if [[ -n $_brew ]]; then
+    eval "$("$_brew" shellenv)"
+fi
+unset _brew
 (( $+functions[_dotfiles_setup_path] )) && _dotfiles_setup_path
 (( $+functions[_prof] )) && _prof "brew shellenv"
 
