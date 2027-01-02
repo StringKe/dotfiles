@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # [TOOL] 安装与配置向导：选择模块，按顺序安装软件、部署配置。
 #
-# 只写用户 home（以及 setup-ai 安装的仓库 pre-commit hook），不改仓库文件。
+# 只写用户 home，不改仓库文件。
 # 选择保存在 ~/.config/dotfiles/modules，重跑时作为默认值；重跑即更新。
 #
 # 用法:
 #   bin/setup.sh                         交互选择模块
-#   bin/setup.sh --modules core,dev,ai   指定模块（core 总会包含）
+#   bin/setup.sh --modules core,dev      指定模块（core 总会包含）
 #   bin/setup.sh --all                   全部模块
 #   bin/setup.sh --storage-root PATH     首次部署或重配存储根（否则沿用已部署值，首次默认 $HOME）
 #   bin/setup.sh --dry-run               只打印要执行的步骤
@@ -32,7 +32,6 @@ MODULES=(
     "reverse|逆向：jadx|0"
     "apps|桌面应用：VS Code / JetBrains Toolbox / OrbStack / 1Password / Chrome / Telegram 等|1"
     "xcode|从 App Store 安装 Xcode|0"
-    "ai|AI：claude-code / opencode 与提示词、skills、hooks、插件、MCP|1"
     "rex|Rex 终端外观设置|1"
     "fileassoc|文件关联：代码文件默认用 VS Code 打开|1"
     "git|git 身份与签名（未设置时询问）|1"
@@ -317,7 +316,7 @@ if [[ $PLATFORM == Darwin ]]; then
 else
     for k in ${SELECTED//,/ }; do
         case "$k" in
-            core|ai|git|shell) ;;
+            core|git|shell) ;;
             *)
                 if is_macos_only "$k" || [[ $k == xcode ]]; then
                     step "${k}：跳过（macOS 专属）"
@@ -345,13 +344,6 @@ if is_selected git; then
             log "ok      $kv 已设置"
         fi
     done
-fi
-
-if is_selected ai; then
-    step "ai：安装 claude-code / opencode 并部署配置"
-    run_zsh "'$DOTFILES_ROOT/bin/install-ai-cli.sh'"
-    # 新的登录 zsh 才能找到刚装进 ~/.local/bin 的 claude，并读到 ~/.zsh_secrets
-    run_zsh "'$DOTFILES_ROOT/bin/setup-ai.sh'"
 fi
 
 if is_selected rex; then
@@ -402,4 +394,4 @@ else
     run_zsh "'$DOTFILES_ROOT/bin/deploy.sh' check" || log "check 有 FAIL 项，按提示处理后重跑 bin/setup.sh"
 fi
 
-step "完成。新开终端加载新环境；MCP 的 key / token 按 config/zsh/zsh_secrets.template 填进 ~/.zsh_secrets 后重跑 bin/setup.sh --modules ai"
+step "完成。新开终端加载新环境（AI 工具链与技能配置请使用 StringKe/devbox）"

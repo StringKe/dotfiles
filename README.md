@@ -1,11 +1,11 @@
 # dotfiles
 
-我的 macOS 与 Ubuntu LTS（24.04 及更新的 LTS）开发环境。运行 `bin/setup.sh`，勾选需要的模块，它会装软件、部署 zsh 和各工具配置、配好 claude-code 与 opencode。重跑即更新。Linux 上自动走 apt + 官方安装脚本，跳过 macOS 专属模块（apps / xcode / rex / fileassoc）。
+我的 macOS 与 Ubuntu LTS（24.04 及更新的 LTS）开发环境。运行 `bin/setup.sh`，勾选需要的模块，它会装软件、部署 zsh 和各工具配置。重跑即更新。Linux 上自动走 apt + 官方安装脚本，跳过 macOS 专属模块（apps / xcode / rex / fileassoc）。
 
 - 终端：[Rex](https://www.superlogical.com/rex/docs/installation)（需单独安装），字体 Maple Mono NF CN
 - Shell：zsh + zimfw + starship，语言运行时用 mise
 - 配色：GitHub Light Colorblind（橙代红、蓝代绿），工具大多跟随终端 ANSI 配色
-- AI：claude-code 与 opencode 共用一份全局提示词和 skills，MCP 两边保持同一组
+- AI 工具链、技能、hooks 与全局指令已拆离至 `StringKe/devbox` 仓库，本仓库仅维护 OS 与终端配置
 
 ## 快速开始
 
@@ -29,10 +29,10 @@ bin/setup.sh
 sudo apt-get update && sudo apt-get install -y git curl zsh
 git clone https://github.com/StringKe/dotfiles.git ~/Code/SelfCode/dotfiles
 cd ~/Code/SelfCode/dotfiles
-bin/setup.sh --modules core,dev,ai,git,shell --storage-root /data
+bin/setup.sh --modules core,dev,git,shell --storage-root /data
 ```
 
-Linux 端安装 zsh、git、starship（`~/.local/bin`）、mise（`~/.local/bin`）、claude-code、opencode；`gh` / pre-commit / eza / zoxide / direnv 等按 apt 源可用情况安装。没有 Magpie 时，`setup-ai.sh` 直接把仓库共享技能链接到 `~/.claude/skills`、子代理链接到 `~/.claude/agents`、hooks 合并进 `~/.claude/settings.json`、共享指令写入 `~/.claude/CLAUDE.md`；`config/git/config` 里的 macOS 路径由 `~/.gitconfig` 的本机覆盖项替换。
+Linux 端安装 zsh、git、starship（`~/.local/bin`）、mise（`~/.local/bin`）；`gh` / pre-commit / eza / zoxide / direnv 等按 apt 源可用情况安装；`config/git/config` 里的 macOS 路径由 `~/.gitconfig` 的本机覆盖项替换。
 
 ## 模块
 
@@ -48,7 +48,6 @@ Linux 端安装 zsh、git、starship（`~/.local/bin`）、mise（`~/.local/bin`
 | `reverse` | jadx | |
 | `apps` | VS Code、JetBrains Toolbox、OrbStack、1Password、Chrome、Telegram、WhatsApp、SimplySign | 是 |
 | `xcode` | 从 App Store 装 Xcode | |
-| `ai` | claude-code、opencode、全局提示词、skills、hooks、MCP | 是 |
 | `rex` | Rex 外观设置 | 是 |
 | `fileassoc` | 代码文件默认用 VS Code 打开 | 是 |
 | `git` | 询问 git 身份与签名公钥 | 是 |
@@ -58,27 +57,26 @@ Linux 端安装 zsh、git、starship（`~/.local/bin`）、mise（`~/.local/bin`
 
 ```bash
 bin/setup.sh --list                    # 列出模块
-bin/setup.sh --modules core,dev,ai     # 直接执行，不进选择界面
+bin/setup.sh --modules core,dev        # 直接执行，不进选择界面
 bin/setup.sh --dry-run                 # 只看会执行什么
 bin/setup.sh --storage-root <路径>      # 换存储根
 ```
 
 ## SSH 多路复用（云主机）
 
-`config/ssh/controlmaster.conf` 是 ControlMaster 多路复用模板（`rex` 重连与 `rexkit` 远端拉文件免握手延迟），`config/ssh/config.example` 是带 `devbox-nl` 主机块的示例。安装模板到 `~/.ssh/config.d/` 并在 `~/.ssh/config` 顶部加 `Include`（不改动已有 Host 块）：
+`config/ssh/controlmaster.conf` 是 ControlMaster 多路复用模板（`rex` 重连与 `rexkit` 远端拉文件免握手延迟），`config/ssh/config.example` 是带 `devbox-dxb` 主机块的示例。安装模板到 `~/.ssh/config.d/` 并在 `~/.ssh/config` 顶部加 `Include`（不改动已有 Host 块）：
 
 ```bash
 bin/install-ssh-config.sh
 # 再按 config/ssh/config.example 在 ~/.ssh/config 里补上目标主机的 HostName / User / IdentityFile
-ssh -G devbox-nl | grep -E '^(controlmaster|controlpath|controlpersist) '
+ssh -G devbox-dxb | grep -E '^(controlmaster|controlpath|controlpersist) '
 ```
 
 ## 需要自己准备的
 
-- **MCP 密钥**：照 `config/zsh/zsh_secrets.template` 把 context7、exa、openseo、truewatch、fingerprint、slack 的 key 填进 `~/.zsh_secrets`，再跑 `bin/setup.sh --modules ai`。没填的 MCP 会跳过。
 - **git 签名**：commit 默认用 1Password 里的 SSH key 签名，需在 1Password 设置 -> Developer 打开 SSH agent。
 - **Rex**：外观设置要重启 Rex 才生效。
-- **paper / rea MCP**：分别要先装 Paper 和 Hopper Disassembler；rea 只在 opencode 里启用。
+- **AI 工具链与 MCP**：已独立迁至 `StringKe/devbox` 与 Magpie Library 管理。
 
 ## 日常
 
@@ -87,9 +85,7 @@ ssh -G devbox-nl | grep -E '^(controlmaster|controlpath|controlpersist) '
 | 拉新版本后更新 | `git pull --ff-only && bin/setup.sh` |
 | 应用 mise 全局工具或 VS Code 设置的改动 | `bin/setup.sh --storage-root <当前存储根>`，会覆盖本机 `mise use -g` 的改动 |
 | 只同步 zsh 和工具配置 | `bin/deploy.sh sync` |
-| 只更新 AI 配置 | `bin/setup-ai.sh` |
 | 检查部署状态 | `bin/deploy.sh check` |
-| 升级 claude-code 与 opencode | `aiupdate` |
 
 zsh 入口、`init.zsh`、Rex 与 btop 主题、infat 配置每次 `sync` 都覆盖。starship、yazi、atuin、bat、ripgrep、`btop.conf`、git ignore 在本机改过就不覆盖，`sync` 只提示 `differs`；想换回仓库版，`trash` 掉本机那个文件再 `sync`。
 

@@ -67,4 +67,4 @@ else
 fi
 
 log "在 ~/.ssh/config 里补上各主机的 Host 块（地址 / User / IdentityFile），示例见 config/ssh/config.example"
-log "验证: ssh -G devbox-nl | grep -E '^(controlmaster|controlpath|controlpersist) '"
+log "验证: ssh -G devbox-dxb | grep -E '^(controlmaster|controlpath|controlpersist) '"

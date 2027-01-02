@@ -391,42 +391,6 @@ cmd_check() {
         log "WARN   ~/.gitconfig 未通过 [include] 引用 $CONFIG_ROOT/git/config"
     fi
 
-    # AI 配置（bin/setup-ai.sh 负责部署）；bin/setup.sh 记录的模块里没有 ai 时跳过
-    local modules="$HOME/.config/dotfiles/modules"
-    if [[ ! -f $modules ]] || grep -qx ai "$modules"; then
-        if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/magpie/library.json ]] || command -v magpie >/dev/null 2>&1; then
-            if ! check_magpie_library; then errors=$((errors + 1)); fi
-        else
-            if ! check_ai_fallback; then errors=$((errors + 1)); fi
-        fi
-        if command -v magpie >/dev/null 2>&1; then
-            if [[ -f $HOME/.claude.json ]] && jq -e '.mcpServers | has("magpie")' "$HOME/.claude.json" >/dev/null; then
-                log "OK     ~/.claude.json 有 magpie 的 MCP 入口"
-            else
-                log "FAIL   ~/.claude.json 没有 magpie 的 MCP 入口（跑 magpie library sync）"
-                errors=$((errors + 1))
-            fi
-        else
-            log "skip   Magpie 未安装，跳过 MCP 入口检查"
-        fi
-        if [[ -f $DOTFILES_ROOT/tests/check_ai_docs.py ]]; then
-            if python3 "$DOTFILES_ROOT/tests/check_ai_docs.py" >/dev/null; then
-                log "OK     AI 文档与常驻预算静态检查通过"
-            else
-                log "FAIL   AI 文档与常驻预算静态检查未通过（运行 python3 $DOTFILES_ROOT/tests/check_ai_docs.py）"
-                errors=$((errors + 1))
-            fi
-        fi
-        if command -v magpie >/dev/null 2>&1 && [[ -x $DOTFILES_ROOT/ai/skills/magpie-route/scripts/route-check ]]; then
-            if "$DOTFILES_ROOT/ai/skills/magpie-route/scripts/route-check" --static >/dev/null; then
-                log "OK     Magpie 路由与网关静态不变量检查通过"
-            else
-                log "FAIL   Magpie 路由与网关静态检查未通过（运行 route-check --static）"
-                errors=$((errors + 1))
-            fi
-        fi
-    fi
-
     log ""
     if (( errors == 0 )); then
         log "PASS   all checks"

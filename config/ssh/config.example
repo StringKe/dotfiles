@@ -7,7 +7,7 @@
 
 Include ~/.ssh/config.d/*.conf
 
-Host devbox-nl
+Host devbox-dxb
   HostName <TAILSCALE_IP_OR_MAGICDNS>
   User xiaobai
   IdentityFile ~/.ssh/id_ed25519

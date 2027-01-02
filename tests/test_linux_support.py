@@ -62,8 +62,6 @@ class TestLinuxSupport(unittest.TestCase):
         scripts = [
             "bin/setup.sh",
             "bin/deploy.sh",
-            "bin/setup-ai.sh",
-            "bin/install-ai-cli.sh",
             "bin/install-ssh-config.sh",
         ]
         for rel in scripts:
@@ -143,48 +141,6 @@ class TestLinuxSupport(unittest.TestCase):
             self.assertIn("HOMEBREW=/opt/homebrew", p.stdout)
             self.assertIn("OBJC=YES", p.stdout)
 
-    def test_setup_ai_fallback_without_magpie(self):
-        with tempfile.TemporaryDirectory() as td:
-            env = base_env(td, self.jq)
-            # 预置已有 hooks 与本地设置，验证合并保留
-            settings = pathlib.Path(td) / ".claude/settings.json"
-            settings.parent.mkdir(parents=True)
-            settings.write_text('{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"local-hook"}]}]},"env":{"X":"1"}}')
-
-            p = self.run_cmd(["bash", "bin/setup-ai.sh"], env)
-            self.assertEqual(p.returncode, 0, msg=p.stderr + p.stdout)
-            home = pathlib.Path(td)
-
-            skills = sorted(x.name for x in (home / ".claude/skills").iterdir() if x.is_symlink())
-            expected = sorted(x.parent.name for x in (ROOT / "ai/skills").glob("*/SKILL.md"))
-            self.assertEqual(skills, expected)
-            for name in skills:
-                link = home / ".claude/skills" / name
-                self.assertEqual(os.readlink(link), str(ROOT / "ai/skills" / name))
-
-            agents = sorted(x.name for x in (home / ".claude/agents").iterdir() if x.is_symlink())
-            self.assertEqual(agents, ["Explore.md", "researcher.md"])
-
-            claude_md = (home / ".claude/CLAUDE.md").read_text()
-            self.assertEqual(claude_md.count("<!-- magpie:begin"), 1)
-            self.assertEqual(claude_md.count("<!-- magpie:end"), 1)
-            self.assertIn((ROOT / "ai/AGENTS.md").read_text().splitlines()[0], claude_md)
-
-            merged = __import__("json").loads(settings.read_text())
-            self.assertEqual(merged["env"]["X"], "1")
-            cmds = [h["command"] for e in merged["hooks"]["PreToolUse"] for h in e["hooks"]]
-            self.assertIn("local-hook", cmds)
-            self.assertTrue(any(c.endswith("ai/claude/hooks/guard-rm.sh") for c in cmds))
-            self.assertIn("SessionStart", merged["hooks"])
-            self.assertIn("PreCompact", merged["hooks"])
-
-            # 幂等：重跑不重复区块与 hooks
-            p = self.run_cmd(["bash", "bin/setup-ai.sh"], env)
-            self.assertEqual(p.returncode, 0, msg=p.stderr + p.stdout)
-            again = settings.read_text()
-            self.assertEqual(__import__("json").loads(again)["hooks"], merged["hooks"])
-            self.assertEqual((home / ".claude/CLAUDE.md").read_text().count("<!-- magpie:begin"), 1)
-
     def test_install_ssh_config_idempotent_and_preserves_existing(self):
         with tempfile.TemporaryDirectory() as td:
             env = base_env(td, self.jq)
@@ -214,7 +170,7 @@ class TestLinuxSupport(unittest.TestCase):
                     "bin/setup.sh",
                     "--dry-run",
                     "--modules",
-                    "core,apps,rex,fileassoc,ai",
+                    "core,apps,rex,fileassoc",
                     "--storage-root",
                     f"{td}/data",
                 ],
@@ -225,7 +181,6 @@ class TestLinuxSupport(unittest.TestCase):
             self.assertIn("rex：跳过（macOS 专属）", p.stdout)
             self.assertIn("fileassoc：跳过（macOS 专属）", p.stdout)
             self.assertNotIn("brew bundle", p.stdout)
-            self.assertIn("bin/setup-ai.sh", p.stdout)
 
     def test_setup_dry_run_macos_keeps_brew_path(self):
         with tempfile.TemporaryDirectory() as td:
